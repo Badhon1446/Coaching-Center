@@ -1,0 +1,16 @@
+{% extends 'layouts/teacher.html' %}
+
+{% block title %}{{ task.title }} | Teacher Task Detail{% endblock %}
+
+{% block teacher_content %}
+<div class="max-w-4xl mx-auto p-6">
+  <a href="{% url 'teacher:dashboard' %}" class="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800 mb-4">
+    <i class="fa-solid fa-arrow-left"></i> Back to Dashboard
+  </a>
+  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
+    <h1 class="text-2xl font-bold text-slate-800">{{ task.title }}</h1>
+    <p class="text-sm text-slate-500 mt-1">{{ task.subject }} · {{ task.batch }} · Due {{ task.dateline|date:"d M Y, h:i A" }}</p>
+    <div class="mt-4 text-slate-700 whitespace-pre-line">{{ task.description }}</div>
+  </div>
+</div>
+{% endblock %}

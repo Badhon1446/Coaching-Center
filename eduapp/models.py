@@ -36,6 +36,19 @@ class AuthUser(AbstractBaseUser,PermissionsMixin):
     USERNAME_FIELD = 'email'
     REQUIRED_FIELDS = ['name']
     objects = CustomUserManager()
+
+    @property
+    def is_teacher(self):
+        try:
+            return self.teacher is not None
+        except Teacher.DoesNotExist:
+            return False
+
+    @property
+    def is_enrolled(self):
+        # Phase 1: backed by batch; Phase 2 updates this to check approved Enrollment.
+        return self.batch_id is not None
+
     def __str__(self):
         return self.name
     class Meta:
@@ -240,6 +253,7 @@ class BlogPost(models.Model):
     excerpt = models.CharField(max_length=350, blank=True)
     content = models.TextField()
     cover_image = models.ImageField(upload_to='blog/covers/', blank=True,null=True)
+    cover_image_url = models.URLField(max_length=500, blank=True)
     status = models.CharField(max_length=20,choices=Status.choices,default=Status.DRAFT)
     published_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

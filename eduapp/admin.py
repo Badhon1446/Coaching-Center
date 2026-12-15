@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Subject,Teacher, Batch,Task,Course,AuthUser,BatchSubject,Result,TaskIssu,TaskSubmissions,Resource
+from .models import Subject,Teacher, Batch,Task,Course,AuthUser,BatchSubject,Result,TaskIssu,TaskSubmissions,Resource,BlogCategory,BlogComment,BlogLike,BlogPost
 # Register your models here.
 
 @admin.register(Subject)
@@ -28,7 +28,11 @@ admin.site.register(Course)
 class AuthUserAdmin(admin.ModelAdmin):
     list_display = ['name','batch','email']
 admin.site.register(BatchSubject)
-admin.site.register(Result)
+
+@admin.register(Result)
+class ResultAdmin(admin.ModelAdmin):
+    list_display = ['student','task', 'marks']
+
 admin.site.register(TaskIssu)
 @admin.register(TaskSubmissions)
 class TaskSubmissionsAdmin(admin.ModelAdmin):
@@ -38,3 +42,10 @@ class TaskSubmissionsAdmin(admin.ModelAdmin):
 @admin.register(Resource)
 class ResourceAdmin(admin.ModelAdmin):
     list_display = ('title','resource_type')
+
+@admin.register(BlogPost)
+class BlogPostAdmin(admin.ModelAdmin):
+    list_display = ['author','title','category','status']
+admin.site.register(BlogLike)
+admin.site.register(BlogComment)
+admin.site.register(BlogCategory)
