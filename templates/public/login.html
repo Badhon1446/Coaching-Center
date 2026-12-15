@@ -14,17 +14,22 @@
       <p class="mt-1.5 text-sm text-slate-500">Sign in to access your dashboard</p>
     </div>
 
+    {% if form.non_field_errors %}
+      <div class="mb-5 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm font-medium text-red-700">
+        {% for error in form.non_field_errors %}
+          <p class="flex items-center gap-2"><i class="fa-solid fa-circle-exclamation"></i><span>{{ error }}</span></p>
+        {% endfor %}
+      </div>
+    {% endif %}
+
     <form method="POST" class="space-y-5">
       {% csrf_token %}
-      <div>
-        <label for="email" class="mb-1.5 block text-sm font-semibold text-slate-700">Email Address</label>
-        <input id="email" type="email" name="email" placeholder="you@example.com" autocomplete="email" required class="sd-input" />
-      </div>
+      {% if next %}
+        <input type="hidden" name="next" value="{{ next }}" />
+      {% endif %}
 
-      <div>
-        <label for="password" class="mb-1.5 block text-sm font-semibold text-slate-700">Password</label>
-        <input id="password" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required class="sd-input" />
-      </div>
+      {% include 'components/form_field.html' with field=form.email %}
+      {% include 'components/form_field.html' with field=form.password %}
 
       <button type="submit" class="sd-btn-primary w-full py-3">
         <i class="fa-solid fa-right-to-bracket"></i>

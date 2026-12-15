@@ -3,7 +3,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from eduapp.form import TaskSubmissionForm
-from eduapp.models import Resource, Result, Task, TaskIssu, TaskSubmissions
+from eduapp.models import Course, Enrollment, Resource, Result, Task, TaskIssu, TaskSubmissions
 from eduapp.views.decorators import enrolled_required, student_required
 
 
@@ -111,3 +111,32 @@ def student_profile(request):
         'role': 'Student',
         'google_picture': google_picture,
     })
+
+
+@student_required
+def enroll_catalog(request):
+    courses = Course.objects.filter(is_published=True).prefetch_related('batch').order_by('-created_at')
+    enrollments = {
+        e.course_id: e
+        for e in Enrollment.objects.filter(student=request.user).select_related('course', 'batch')
+    }
+    course_rows = [{'course': c, 'enrollment': enrollments.get(c.id)} for c in courses]
+    return render(request, 'student/enroll.html', {
+        'course_rows': course_rows,
+    })
+
+
+@student_required
+@require_POST
+def enroll_course(request, slug):
+    course = get_object_or_404(Course, slug=slug, is_published=True)
+    enrollment, created = Enrollment.objects.get_or_create(
+        student=request.user,
+        course=course,
+        defaults={'status': Enrollment.Status.PENDING},
+    )
+    if created:
+        messages.success(request, f'Enrollment request submitted for {course.name}. Waiting for admin approval.')
+    else:
+        messages.info(request, f'You already have a {enrollment.get_status_display().lower()} enrollment for {course.name}.')
+    return redirect('course_detail', slug=course.slug)

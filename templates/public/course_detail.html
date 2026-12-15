@@ -1,0 +1,98 @@
+{% extends 'layouts/public.html' %}
+
+{% block title %}{{ course.name }} | SUN-DIAL Coaching Center{% endblock %}
+
+{% block content %}
+<div class="mx-auto max-w-5xl px-4 py-10 sm:px-6 lg:px-8">
+  <div class="mb-6">
+    <a href="{% url 'home' %}#courses" class="inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-emerald-700 transition">
+      <i class="fa-solid fa-arrow-left"></i>
+      <span>Back to Courses</span>
+    </a>
+  </div>
+
+  <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+    {% if course.cover_image %}
+      <img src="{{ course.cover_image.url }}" alt="{{ course.name }}" class="max-h-80 w-full object-cover" />
+    {% else %}
+      <div class="flex h-52 items-center justify-center bg-gradient-to-r from-emerald-800 to-slate-800 text-emerald-200">
+        <i class="fa-solid fa-graduation-cap text-6xl"></i>
+      </div>
+    {% endif %}
+
+    <div class="p-6 sm:p-8">
+      <div class="flex flex-col justify-between gap-4 border-b border-slate-100 pb-6 sm:flex-row sm:items-start">
+        <div>
+          <h1 class="text-2xl font-extrabold text-slate-900 sm:text-3xl">{{ course.name }}</h1>
+          <p class="mt-2 text-base text-slate-600">{{ course.short_description|default:course.descriptions }}</p>
+        </div>
+        <div class="shrink-0 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3 text-center">
+          <span class="block text-xs font-semibold uppercase tracking-wide text-amber-700">Course Fee</span>
+          <span class="text-xl font-extrabold text-amber-900">{{ course.price }} BDT</span>
+        </div>
+      </div>
+
+      <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <p class="text-xs font-medium text-slate-500">Total Seats</p>
+          <p class="mt-1 text-base font-bold text-slate-900">{{ course.seats }}</p>
+        </div>
+        <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
+          <p class="text-xs font-medium text-slate-500">Associated Batches</p>
+          <div class="mt-1.5 flex flex-wrap gap-2">
+            {% for b in course.batch.all %}
+              {% include 'components/badge.html' with label=b.name variant='emerald' %}
+            {% empty %}
+              <span class="text-sm text-slate-500">Assigned upon approval</span>
+            {% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div class="mt-6">
+        <h2 class="text-lg font-bold text-slate-900">Course Details</h2>
+        <div class="mt-2 whitespace-pre-line text-sm leading-7 text-slate-600">
+          {{ course.details|default:course.short_description|default:course.descriptions }}
+        </div>
+      </div>
+
+      <div class="mt-8 flex flex-wrap items-center justify-between gap-4 border-t border-slate-100 pt-6">
+        {% if not request.user.is_authenticated %}
+          <p class="text-sm text-slate-500">Sign in with your student account to enroll in this course.</p>
+          <a href="{% url 'login' %}?next={{ request.path }}" class="sd-btn-primary">
+            <i class="fa-solid fa-right-to-bracket"></i>
+            <span>Login to Enroll</span>
+          </a>
+        {% elif request.user.is_teacher %}
+          <p class="text-sm text-slate-500">Signed in as a teacher.</p>
+          {% include 'components/badge.html' with label='Teacher Account' variant='slate' icon='fa-solid fa-chalkboard-user' %}
+        {% elif request.user.is_superuser %}
+          <p class="text-sm text-slate-500">Admin accounts manage enrollments from the admin panel.</p>
+          {% include 'components/badge.html' with label='Admin Account' variant='slate' icon='fa-solid fa-shield-halved' %}
+        {% elif enrollment %}
+          <div class="flex flex-wrap items-center gap-3">
+            {% if enrollment.status == 'approved' %}
+              {% include 'components/badge.html' with label='Approved & Enrolled' variant='green' icon='fa-solid fa-circle-check' %}
+              <a href="{% url 'student:dashboard' %}" class="sd-btn-primary">Go to Student Dashboard</a>
+            {% elif enrollment.status == 'pending' %}
+              {% include 'components/badge.html' with label='Pending Approval' variant='amber' icon='fa-solid fa-clock' %}
+              <span class="text-sm text-slate-500">Waiting for admin approval.</span>
+            {% else %}
+              {% include 'components/badge.html' with label='Enrollment Rejected' variant='red' icon='fa-solid fa-circle-xmark' %}
+            {% endif %}
+          </div>
+        {% else %}
+          <p class="text-sm text-slate-500">Submit an enrollment request. Your batch access activates once approved.</p>
+          <form method="POST" action="{% url 'student:enroll_course' course.slug %}">
+            {% csrf_token %}
+            <button type="submit" class="sd-btn-primary">
+              <i class="fa-solid fa-paper-plane"></i>
+              <span>Enroll Now</span>
+            </button>
+          </form>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

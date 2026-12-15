@@ -2,64 +2,70 @@ from django.contrib import messages
 from django.contrib.auth import login as user_login, logout
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 
+from eduapp.form import LoginForm, RegisterForm
 from eduapp.models import AuthUser
 
 
+def _get_safe_next_url(request):
+    next_url = (request.POST.get('next') or request.GET.get('next') or '').strip()
+    if next_url and url_has_allowed_host_and_scheme(
+        next_url,
+        allowed_hosts={request.get_host()},
+        require_https=request.is_secure(),
+    ):
+        return next_url
+    return None
+
+
 def registration(request):
+    if request.user.is_authenticated:
+        return redirect('dashboard')
+
     if request.method == 'POST':
-        name = request.POST.get('name')
-        email = request.POST.get('email')
-        password1 = request.POST.get('password1')
-        password2 = request.POST.get('password2')
-        phone = request.POST.get('phone')
-        address = request.POST.get('address')
+        form = RegisterForm(request.POST)
+        if form.is_valid():
+            user = form.save()
+            user_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+            messages.success(request, 'Account created successfully! Browse courses below to enroll.')
+            return redirect('student:dashboard')
+    else:
+        form = RegisterForm()
 
-        if AuthUser.objects.filter(email=email).exists():
-            messages.error(request, 'Email already exists!')
-            return render(request, 'public/register.html')
-
-        if password1 != password2:
-            messages.error(request, 'Passwords must match!')
-            return render(request, 'public/register.html')
-
-        user = AuthUser.objects.create(
-            name=name,
-            email=email,
-            password=password1,
-            phone=phone or '',
-            address=address,
-            is_active=True,
-        )
-        user.set_password(password1)
-        user.save()
-        user_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
-        messages.success(request, 'User created successfully.')
-        return redirect('student:dashboard')
-
-    return render(request, 'public/register.html')
+    return render(request, 'public/register.html', {'form': form})
 
 
 def auth_login(request):
+    next_url = _get_safe_next_url(request)
+
+    if request.user.is_authenticated:
+        return redirect(next_url or 'dashboard')
+
     if request.method == 'POST':
-        email = request.POST.get('email')
-        password = request.POST.get('password')
+        form = LoginForm(request.POST)
+        if form.is_valid():
+            email = form.cleaned_data['email'].strip().lower()
+            password = form.cleaned_data['password']
+            user = AuthUser.objects.filter(email__iexact=email).first()
 
-        if not AuthUser.objects.filter(email=email).exists():
-            messages.error(request, 'Email does not exist!')
-            return render(request, 'public/login.html')
+            if user is None or not user.check_password(password):
+                form.add_error(None, 'Invalid email or password.')
+            elif not user.is_active:
+                form.add_error(None, 'Your account is inactive. Please contact an administrator.')
+                messages.error(request, 'Your account is inactive. Please contact an administrator.')
+            else:
+                user_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+                request.session.set_expiry(86400 * 7)
+                messages.success(request, 'Welcome back!')
+                return redirect(next_url or 'dashboard')
+    else:
+        form = LoginForm()
 
-        user = AuthUser.objects.get(email=email)
-
-        if not user.check_password(password):
-            messages.error(request, 'Invalid password!')
-            return render(request, 'public/login.html')
-
-        user_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
-        request.session.set_expiry(86400 * 7)
-        messages.success(request, 'Login success!')
-        return redirect('home')
-    return render(request, 'public/login.html')
+    return render(request, 'public/login.html', {
+        'form': form,
+        'next': next_url or '',
+    })
 
 
 def user_logout(request):
@@ -71,6 +77,9 @@ def user_logout(request):
 def dashboard(request):
     if request.user.is_teacher:
         return redirect('teacher:dashboard')
+    if request.user.is_superuser:
+        messages.info(request, 'Admin accounts without a teacher profile are managed through the admin panel.')
+        return render(request, 'public/admin_notice.html')
     return redirect('student:dashboard')
 
 
@@ -78,4 +87,6 @@ def dashboard(request):
 def profile_redirect(request):
     if request.user.is_teacher:
         return redirect('teacher:profile')
+    if request.user.is_superuser:
+        return redirect('/admin/')
     return redirect('student:profile')
