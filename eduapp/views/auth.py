@@ -3,46 +3,41 @@ from django.contrib.auth import login as user_login, logout
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import redirect, render
 
-from eduapp.models import AuthUser, Batch
+from eduapp.models import AuthUser
 
 
 def registration(request):
-    batches = Batch.objects.all()
     if request.method == 'POST':
         name = request.POST.get('name')
         email = request.POST.get('email')
         password1 = request.POST.get('password1')
         password2 = request.POST.get('password2')
         phone = request.POST.get('phone')
-        batch_id = request.POST.get('batch')
         address = request.POST.get('address')
-        is_active = request.POST.get('checkbox')
 
         if AuthUser.objects.filter(email=email).exists():
             messages.error(request, 'Email already exists!')
-            return render(request, 'public/register.html', {'batches': batches})
+            return render(request, 'public/register.html')
 
         if password1 != password2:
             messages.error(request, 'Passwords must match!')
-            return render(request, 'public/register.html', {'batches': batches})
+            return render(request, 'public/register.html')
 
-        batch = Batch.objects.get(id=batch_id)
         user = AuthUser.objects.create(
             name=name,
             email=email,
             password=password1,
-            phone=phone,
-            batch=batch,
+            phone=phone or '',
             address=address,
-            is_active=bool(is_active),
+            is_active=True,
         )
         user.set_password(password1)
         user.save()
         user_login(request, user, backend='django.contrib.auth.backends.ModelBackend')
         messages.success(request, 'User created successfully.')
-        return redirect('home')
+        return redirect('student:dashboard')
 
-    return render(request, 'public/register.html', {'batches': batches})
+    return render(request, 'public/register.html')
 
 
 def auth_login(request):

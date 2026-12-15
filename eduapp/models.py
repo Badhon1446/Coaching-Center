@@ -46,8 +46,17 @@ class AuthUser(AbstractBaseUser,PermissionsMixin):
 
     @property
     def is_enrolled(self):
-        # Phase 1: backed by batch; Phase 2 updates this to check approved Enrollment.
-        return self.batch_id is not None
+        return self.enrollments.filter(status=Enrollment.Status.APPROVED).exists()
+
+    @property
+    def approved_batches(self):
+        batch_ids = list(
+            self.enrollments.filter(status=Enrollment.Status.APPROVED, batch__isnull=False)
+            .values_list('batch_id', flat=True)
+        )
+        if not batch_ids and self.batch_id and self.is_enrolled:
+            batch_ids = [self.batch_id]
+        return Batch.objects.filter(id__in=batch_ids)
 
     def __str__(self):
         return self.name
@@ -107,19 +116,55 @@ class BatchSubject(models.Model):
         unique_together = ('batch', 'subject', 'teacher')
 
 class Course(models.Model):
-
-    # assign_teacher = models.ForeignKey(Teacher,on_delete=models.CASCADE,related_name='course_teacher')
     name = models.CharField(max_length=150)
-    batch = models.ManyToManyField(Batch,blank=True)
+    slug = models.SlugField(max_length=180, unique=True, blank=True)
+    batch = models.ManyToManyField(Batch, blank=True)
     seats = models.IntegerField()
-    descriptions = models.CharField(max_length=300)
+    short_description = models.CharField(max_length=300, blank=True, default='')
+    descriptions = models.CharField(max_length=300, blank=True, default='')
+    details = models.TextField(blank=True, default='')
+    cover_image = models.ImageField(upload_to='courses/covers/', blank=True, null=True)
     price = models.IntegerField()
+    is_published = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    def save(self, *args, **kwargs):
+        if not self.slug:
+            base_slug = slugify(self.name) or 'course'
+            slug = base_slug
+            if Course.objects.filter(slug=slug).exclude(pk=self.pk).exists():
+                slug = f'{base_slug}-{uuid4().hex[:8]}'
+            self.slug = slug
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return self.name
+
     class Meta:
         db_table = 'Course'
+
+
+class Enrollment(models.Model):
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        APPROVED = 'approved', 'Approved'
+        REJECTED = 'rejected', 'Rejected'
+
+    student = models.ForeignKey(AuthUser, on_delete=models.CASCADE, related_name='enrollments')
+    course = models.ForeignKey(Course, on_delete=models.CASCADE, related_name='enrollments')
+    batch = models.ForeignKey(Batch, on_delete=models.SET_NULL, null=True, blank=True, related_name='enrollments')
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f"{self.student.name} - {self.course.name} ({self.status})"
+
+    class Meta:
+        db_table = 'Enrollment'
+        constraints = [
+            models.UniqueConstraint(fields=['student', 'course'], name='unique_student_course_enrollment')
+        ]
+        ordering = ['-created_at']
 
 class Task(models.Model):
     assign_teacher = models.ForeignKey(Teacher,on_delete=models.CASCADE,related_name='task_teacher')

@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, Subject, Task, Teacher
+from eduapp.models import AuthUser, Batch, Course, Enrollment, Subject, Task, Teacher
 
 
 class AccessRegressionTests(TestCase):
@@ -29,6 +29,19 @@ class AccessRegressionTests(TestCase):
             password='StrongPassword123!',
             name='Student One',
             batch=self.batch,
+        )
+        self.course = Course.objects.create(
+            name='Physics Foundation',
+            seats=30,
+            short_description='Core physics batch',
+            price=5000,
+        )
+        self.course.batch.add(self.batch)
+        self.enrollment = Enrollment.objects.create(
+            student=self.student_user,
+            course=self.course,
+            batch=self.batch,
+            status=Enrollment.Status.APPROVED,
         )
 
         self.subject = Subject.objects.create(

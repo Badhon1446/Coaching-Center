@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Subject,Teacher, Batch,Task,Course,AuthUser,BatchSubject,Result,TaskIssu,TaskSubmissions,Resource,BlogCategory,BlogComment,BlogLike,BlogPost
+from .models import Subject,Teacher, Batch,Task,Course,Enrollment,AuthUser,BatchSubject,Result,TaskIssu,TaskSubmissions,Resource,BlogCategory,BlogComment,BlogLike,BlogPost
 # Register your models here.
 
 @admin.register(Subject)
@@ -22,7 +22,43 @@ class TaskAdmin(admin.ModelAdmin):
     list_display = ['id','title','subject','batch','assign_teacher']
     # prepopulated_fields = {'title':('name',)}
 admin.site.register(Batch)
-admin.site.register(Course)
+@admin.register(Course)
+class CourseAdmin(admin.ModelAdmin):
+    list_display = ['name', 'slug', 'price', 'seats', 'is_published', 'created_at']
+    list_filter = ['is_published']
+    search_fields = ['name', 'slug']
+    prepopulated_fields = {'slug': ('name',)}
+
+
+@admin.register(Enrollment)
+class EnrollmentAdmin(admin.ModelAdmin):
+    list_display = ['student', 'course', 'batch', 'status', 'created_at']
+    list_filter = ['status', 'course', 'batch']
+    search_fields = ['student__name', 'student__email', 'course__name']
+    actions = ['approve_enrollments']
+
+    @admin.action(description='Approve selected enrollments')
+    def approve_enrollments(self, request, queryset):
+        updated = 0
+        for enrollment in queryset.select_related('student', 'course', 'batch'):
+            batch = enrollment.batch or enrollment.course.batch.first()
+            enrollment.batch = batch
+            enrollment.status = Enrollment.Status.APPROVED
+            enrollment.save(update_fields=['batch', 'status'])
+            if batch and enrollment.student.batch_id != batch.id:
+                enrollment.student.batch = batch
+                enrollment.student.save(update_fields=['batch'])
+            updated += 1
+        self.message_user(request, f'{updated} enrollment(s) approved.')
+
+    def save_model(self, request, obj, form, change):
+        if obj.status == Enrollment.Status.APPROVED:
+            if not obj.batch:
+                obj.batch = obj.course.batch.first()
+            if obj.batch and obj.student.batch_id != obj.batch.id:
+                obj.student.batch = obj.batch
+                obj.student.save(update_fields=['batch'])
+        super().save_model(request, obj, form, change)
 # admin.site.register(AuthUser)
 @admin.register(AuthUser)
 class AuthUserAdmin(admin.ModelAdmin):
