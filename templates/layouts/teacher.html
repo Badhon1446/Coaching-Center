@@ -32,14 +32,14 @@
         <span>Dashboard</span>
       </a>
 
-      <a href="{% url 'teacher:dashboard' %}#tasks"
+      <a href="{% url 'teacher:tasks' %}"
          class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
          {% if current == 'tasks' or current == 'task_detail' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
         <i class="fa-solid fa-list-check w-5 text-center"></i>
         <span>Tasks</span>
       </a>
 
-      <a href="{% url 'teacher:results' %}"
+      <a href="{% url 'teacher:submissions' %}"
          class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
          {% if current == 'task_submissions' or current == 'submissions' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
         <i class="fa-solid fa-inbox w-5 text-center"></i>
@@ -60,16 +60,16 @@
         <span>Resources</span>
       </a>
 
-      <a href="{% url 'teacher:dashboard' %}#issues"
+      <a href="{% url 'teacher:issues' %}"
          class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
          {% if current == 'issues' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
         <i class="fa-solid fa-triangle-exclamation w-5 text-center"></i>
         <span>Issues</span>
       </a>
 
-      <a href="{% url 'teacher:blog_create' %}"
+      <a href="{% url 'teacher:blog' %}"
          class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
-         {% if current == 'blog_create' or current == 'blog_edit' or current == 'blog_delete' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+         {% if current == 'blog' or current == 'blog_create' or current == 'blog_edit' or current == 'blog_delete' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
         <i class="fa-solid fa-newspaper w-5 text-center"></i>
         <span>Blog</span>
       </a>

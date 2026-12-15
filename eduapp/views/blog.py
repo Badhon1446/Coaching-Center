@@ -9,6 +9,16 @@ from eduapp.views.decorators import teacher_required
 
 
 @teacher_required
+def teacher_blog_list(request):
+    posts = (
+        BlogPost.objects.filter(author=request.user.teacher)
+        .select_related('category')
+        .order_by('-created_at')
+    )
+    return render(request, 'teacher/blog/list.html', {'posts': posts})
+
+
+@teacher_required
 def blog_create(request):
     teacher = request.user.teacher
 
@@ -66,7 +76,7 @@ def blog_delete(request, slug):
     if request.method == 'POST':
         post.delete()
         messages.success(request, 'Post deleted successfully!')
-        return redirect('home')
+        return redirect('teacher:blog')
 
     return render(request, 'teacher/blog/delete.html', {'post': post})
 
@@ -74,7 +84,7 @@ def blog_delete(request, slug):
 @login_required
 @require_POST
 def blog_like(request, slug):
-    post = get_object_or_404(BlogPost, slug=slug, status='published')
+    post = get_object_or_404(BlogPost, slug=slug, status=BlogPost.Status.PUBLISHED)
     like, created = BlogLike.objects.get_or_create(post=post, user=request.user)
     if not created:
         like.delete()
@@ -84,7 +94,7 @@ def blog_like(request, slug):
 @login_required
 @require_POST
 def blog_reply(request, slug, comment_id):
-    post = get_object_or_404(BlogPost, slug=slug, status='published')
+    post = get_object_or_404(BlogPost, slug=slug, status=BlogPost.Status.PUBLISHED)
     parent_comment = get_object_or_404(
         BlogComment, id=comment_id, post=post, is_active=True, parent__isnull=True
     )

@@ -1,34 +1,87 @@
 from django.contrib import messages
 from django.core.exceptions import ValidationError
-from django.db.models import Count
+from django.db.models import Count, Exists, OuterRef, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from eduapp.models import AuthUser, Batch, BatchSubject, Resource, Result, Subject, Task, TaskIssu, TaskSubmissions
+from eduapp.models import (
+    AuthUser,
+    Batch,
+    BatchSubject,
+    Enrollment,
+    Resource,
+    Result,
+    Subject,
+    Task,
+    TaskIssu,
+    TaskSubmissions,
+)
 from eduapp.views.decorators import teacher_required
+
+
+def _teacher_batches_and_subjects(teacher):
+    my_batches = Batch.objects.filter(assign_teacher=teacher)
+    my_subjects = Subject.objects.filter(batch_subjects__teacher=teacher).distinct()
+    assignments = BatchSubject.objects.filter(teacher=teacher).select_related('subject')
+    subject_map = {}
+    for a in assignments:
+        subject_map.setdefault(a.batch_id, []).append(a.subject)
+    batches = [{'batch': batch, 'subjects': subject_map.get(batch.id, [])} for batch in my_batches]
+    return batches, my_subjects
 
 
 @teacher_required
 def teacher_dashboard(request):
     teacher = request.user.teacher
-    taskes = Task.objects.filter(assign_teacher=teacher).order_by('-id')
-    my_batches = Batch.objects.filter(assign_teacher=teacher)
-    my_subjects = Subject.objects.filter(batch_subjects__teacher=teacher).distinct()
-    issues = TaskIssu.objects.filter(task__in=taskes).select_related('task', 'student', 'task__batch')
-
-    assignments = BatchSubject.objects.filter(teacher=teacher).select_related('subject')
-    subject_map = {}
-    for a in assignments:
-        subject_map.setdefault(a.batch_id, []).append(a.subject)
-
-    batches = [{'batch': batch, 'subjects': subject_map.get(batch.id, [])} for batch in my_batches]
+    tasks = (
+        Task.objects.filter(assign_teacher=teacher)
+        .select_related('batch', 'subject')
+        .annotate(
+            issues_count=Count('task_issu', distinct=True),
+            submissions_count=Count('submission_task', distinct=True),
+        )
+        .order_by('-id')
+    )
+    batches, my_subjects = _teacher_batches_and_subjects(teacher)
+    graded_exists = Result.objects.filter(
+        task_id=OuterRef('task_id'),
+        student_id=OuterRef('student_id'),
+    )
+    pending_submissions_count = (
+        TaskSubmissions.objects.filter(task__assign_teacher=teacher)
+        .annotate(is_graded=Exists(graded_exists))
+        .filter(is_graded=False)
+        .count()
+    )
+    open_issues_count = TaskIssu.objects.filter(task__assign_teacher=teacher).count()
 
     return render(request, 'teacher/dashboard.html', {
         'teacher': teacher,
         'batches': batches,
-        'taskes': taskes,
+        'tasks': tasks,
         'subjects': my_subjects,
-        'issues': issues,
+        'pending_submissions_count': pending_submissions_count,
+        'open_issues_count': open_issues_count,
+    })
+
+
+@teacher_required
+def teacher_tasks(request):
+    teacher = request.user.teacher
+    tasks = (
+        Task.objects.filter(assign_teacher=teacher)
+        .select_related('batch', 'subject')
+        .annotate(
+            issues_count=Count('task_issu', distinct=True),
+            submissions_count=Count('submission_task', distinct=True),
+        )
+        .order_by('-dateline', '-id')
+    )
+    batches, my_subjects = _teacher_batches_and_subjects(teacher)
+    return render(request, 'teacher/tasks.html', {
+        'tasks': tasks,
+        'batches': batches,
+        'subjects': my_subjects,
     })
 
 
@@ -36,12 +89,16 @@ def teacher_dashboard(request):
 def create_task(request):
     teacher = request.user.teacher
     if request.method == 'POST':
-        title = request.POST.get('title')
+        title = (request.POST.get('title') or '').strip()
         subject_id = request.POST.get('subject')
         batch_id = request.POST.get('batch')
         dateline = request.POST.get('dateline')
-        description = request.POST.get('description')
+        description = (request.POST.get('description') or '').strip()
         add_file = request.FILES.get('add_file')
+
+        if not title or not subject_id or not batch_id or not dateline:
+            messages.error(request, 'Title, subject, batch, and deadline are required.')
+            return redirect('teacher:tasks')
 
         batch = get_object_or_404(Batch, id=batch_id, assign_teacher=teacher)
         subject = get_object_or_404(Subject, id=subject_id, batch_subjects__teacher=teacher)
@@ -56,7 +113,7 @@ def create_task(request):
             add_file=add_file,
         )
         messages.success(request, 'Task created successfully.')
-    return redirect('teacher:dashboard')
+    return redirect('teacher:tasks')
 
 
 @teacher_required
@@ -64,18 +121,45 @@ def update_task(request, id):
     teacher = request.user.teacher
     task = get_object_or_404(Task, id=id, assign_teacher=teacher)
     if request.method == 'POST':
-        task.title = request.POST.get('title')
-        task.dateline = request.POST.get('dateline')
-        task.description = request.POST.get('description')
-        task.save()
-        messages.success(request, 'Task updated successfully.')
-    return redirect('teacher:dashboard')
+        title = (request.POST.get('title') or '').strip()
+        dateline = request.POST.get('dateline')
+        description = (request.POST.get('description') or '').strip()
+        if not title or not dateline:
+            messages.error(request, 'Title and deadline are required.')
+        else:
+            task.title = title
+            task.dateline = dateline
+            task.description = description
+            task.save()
+            messages.success(request, 'Task updated successfully.')
+    return redirect('teacher:task_detail', id=task.id)
 
 
 @teacher_required
 def details_teacher_task(request, id):
-    task = get_object_or_404(Task, id=id, assign_teacher=request.user.teacher)
-    return render(request, 'teacher/task_detail.html', {'task': task})
+    teacher = request.user.teacher
+    task = get_object_or_404(
+        Task.objects.select_related('subject', 'batch', 'assign_teacher__user'),
+        id=id,
+        assign_teacher=teacher,
+    )
+    submissions = (
+        TaskSubmissions.objects.filter(task=task)
+        .select_related('student')
+        .order_by('-submited_at')
+    )
+    issues = (
+        TaskIssu.objects.filter(task=task)
+        .select_related('student')
+        .order_by('-created_at')
+    )
+    results_count = Result.objects.filter(task=task).count()
+    return render(request, 'teacher/task_detail.html', {
+        'task': task,
+        'submissions': submissions,
+        'issues': issues,
+        'results_count': results_count,
+    })
 
 
 @teacher_required
@@ -84,19 +168,21 @@ def delete_task(request, id):
     task = get_object_or_404(Task, id=id, assign_teacher=request.user.teacher)
     task.delete()
     messages.success(request, 'Task has been deleted!')
-    return redirect('teacher:dashboard')
+    return redirect('teacher:tasks')
 
 
 @teacher_required
-def select_task(request):
+def all_submissions(request):
     teacher = request.user.teacher
-    tasks = (
-        Task.objects.filter(assign_teacher=teacher)
-        .select_related('batch', 'subject')
-        .annotate(result_count=Count('result_task', distinct=True))
-        .order_by('dateline')
+    submissions = (
+        TaskSubmissions.objects.filter(task__assign_teacher=teacher)
+        .select_related('student', 'task', 'task__subject', 'task__batch')
+        .order_by('-submited_at')
     )
-    return render(request, 'teacher/results.html', {'tasks': tasks})
+    return render(request, 'teacher/submissions.html', {
+        'task': None,
+        'submissions': submissions,
+    })
 
 
 @teacher_required
@@ -105,17 +191,42 @@ def show_task_submission(request, task_id):
     task = get_object_or_404(Task, id=task_id, assign_teacher=teacher)
     submissions = (
         TaskSubmissions.objects.filter(task=task)
-        .select_related('student', 'task', 'task__subject')
+        .select_related('student', 'task', 'task__subject', 'task__batch')
         .order_by('-submited_at')
     )
-    return render(request, 'teacher/submissions.html', {'task': task, 'submissions': submissions})
+    return render(request, 'teacher/submissions.html', {
+        'task': task,
+        'submissions': submissions,
+    })
+
+
+@teacher_required
+def select_task(request):
+    teacher = request.user.teacher
+    tasks = (
+        Task.objects.filter(assign_teacher=teacher)
+        .select_related('batch', 'subject')
+        .annotate(
+            result_count=Count('result_task', distinct=True),
+            submissions_count=Count('submission_task', distinct=True),
+        )
+        .order_by('dateline')
+    )
+    return render(request, 'teacher/results.html', {'tasks': tasks})
 
 
 @teacher_required
 def add_result(request, task_id):
     teacher = request.user.teacher
     task = get_object_or_404(Task, id=task_id, assign_teacher=teacher)
-    students = AuthUser.objects.filter(batch=task.batch, is_active=True).order_by('id')
+    students = (
+        AuthUser.objects.filter(
+            Q(batch=task.batch) | Q(enrollments__batch=task.batch, enrollments__status=Enrollment.Status.APPROVED),
+            is_active=True,
+        )
+        .distinct()
+        .order_by('id')
+    )
 
     if request.method == 'POST':
         for student in students:
@@ -126,12 +237,23 @@ def add_result(request, task_id):
                     task=task,
                     defaults={'marks': marks, 'assign_teacher': teacher},
                 )
-        messages.success(request, 'Result saved!')
+        messages.success(request, 'Results saved successfully!')
         return redirect('teacher:add_result', task_id=task.id)
 
     existing = {r.student_id: r for r in Result.objects.filter(task=task)}
     rows = [{'student': s, 'result': existing.get(s.id)} for s in students]
     return render(request, 'teacher/add_result.html', {'task': task, 'rows': rows})
+
+
+@teacher_required
+def teacher_issues(request):
+    teacher = request.user.teacher
+    issues = (
+        TaskIssu.objects.filter(task__assign_teacher=teacher)
+        .select_related('task', 'task__subject', 'task__batch', 'student')
+        .order_by('-created_at')
+    )
+    return render(request, 'teacher/issues.html', {'issues': issues})
 
 
 @teacher_required
@@ -177,6 +299,7 @@ def add_resource(request):
                     resource.full_clean()
                     resource.save()
                     messages.success(request, 'Resource added successfully.')
+                    return redirect('teacher:resources')
                 except (ValidationError, ValueError) as error:
                     messages.error(request, str(error))
 
@@ -185,7 +308,7 @@ def add_resource(request):
 
 @teacher_required
 def teacher_show_resource(request):
-    resources = Resource.objects.filter(teacher=request.user).order_by('-created_at')
+    resources = Resource.objects.filter(teacher=request.user).select_related('batch').order_by('-created_at')
     return render(request, 'teacher/resources.html', {'resources': resources})
 
 
@@ -194,6 +317,7 @@ def teacher_show_resource(request):
 def delete_resource(request, id):
     resource = get_object_or_404(Resource, id=id, teacher=request.user)
     resource.delete()
+    messages.success(request, 'Resource deleted.')
     return redirect('teacher:resources')
 
 
