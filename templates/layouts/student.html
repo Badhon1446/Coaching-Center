@@ -1,93 +1,123 @@
 {% extends 'layouts/_base.html' %}
+{% load static %}
 
-{% block title %}{% block page_title %}Student Panel{% endblock %} | SUN-DAIL{% endblock %}
+{% block title %}{% block page_title %}Student Portal{% endblock %} | SUN-DIAL{% endblock %}
 
-{% block content %}
-  {# Toast messages (base.html er messages block override hoye jay, tai ekhane abar dilam) #}
-  {% if messages %}
-    <div class="fixed top-24 right-5 z-[60] space-y-3">
-      {% for message in messages %}
-        <div class="flex items-center gap-3 px-5 py-3 rounded-2xl shadow-xl bg-white border-l-4 {% if message.tags == 'success' %}border-emerald-400{% elif message.tags == 'error' %}border-rose-400{% else %}border-sky-400{% endif %}">
-          <span class="text-xl">{% if message.tags == 'success' %}✅{% elif message.tags == 'error' %}⚠️{% else %}💡{% endif %}</span>
-          <span class="text-sm font-semibold text-slate-700">{{ message }}</span>
+{% block body %}
+{% with current=request.resolver_match.url_name %}
+<div class="min-h-screen flex bg-slate-50">
+  {# Mobile backdrop #}
+  <div id="student-sidebar-backdrop" class="hidden fixed inset-0 z-30 bg-slate-900/50 lg:hidden" onclick="toggleStudentSidebar(false)"></div>
+
+  {# Sidebar #}
+  <aside id="student-sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0">
+    <div class="flex h-16 items-center justify-between border-b border-slate-100 px-5">
+      <a href="{% url 'home' %}" class="flex items-center gap-3">
+        <div class="h-9 w-9 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50">
+          <img src="{% static 'sundail.jpg' %}" alt="SUN-DIAL" class="h-full w-full object-cover" />
         </div>
-      {% endfor %}
+        <div>
+          <span class="block text-sm font-extrabold text-slate-900">SUN-DIAL</span>
+          <span class="block text-[11px] font-medium text-emerald-700">Student Portal</span>
+        </div>
+      </a>
+      <button type="button" onclick="toggleStudentSidebar(false)" class="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden" aria-label="Close sidebar">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
     </div>
-  {% endif %}
 
-  {% with current=request.resolver_match.url_name %}
-  <div class="flex min-h-[calc(100vh-5rem)] bg-gradient-to-br from-indigo-50 via-white to-pink-50">
+    <nav class="flex-1 overflow-y-auto p-4 space-y-1.5" aria-label="Student sidebar">
+      <a href="{% url 'student:dashboard' %}"
+         class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+         {% if current == 'dashboard' or current == 'enroll' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+        <i class="fa-solid fa-gauge-high w-5 text-center"></i>
+        <span>Dashboard</span>
+      </a>
 
-    {# JS charao sidebar toggle: checkbox + peer #}
-    <input type="checkbox" id="sidebar-toggle" class="peer hidden" />
+      {% if request.user.is_enrolled %}
+        <a href="{% url 'student:tasks' %}"
+           class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+           {% if current == 'tasks' or current == 'task_detail' or current == 'task_submit' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+          <i class="fa-solid fa-list-check w-5 text-center"></i>
+          <span>Tasks</span>
+        </a>
 
-    <aside class="hidden peer-checked:block lg:block lg:peer-checked:hidden fixed lg:sticky top-20 left-0 z-40 w-72 shrink-0 h-[calc(100vh-5rem)] overflow-y-auto bg-white border-r border-slate-200 shadow-xl lg:shadow-none">
-      <div class="px-5 py-5 flex items-center gap-3 border-b border-slate-100">
-        <div class="w-12 h-12 rounded-2xl bg-gradient-to-br from-emerald-400 to-teal-500 flex items-center justify-center text-2xl shadow-md">🎓</div>
-        <div class="min-w-0">
-          <p class="font-extrabold text-slate-800 leading-tight">Student Panel</p>
-          <p class="text-xs text-slate-500 truncate">{{ request.user.name }}</p>
-        </div>
+        <a href="{% url 'student:results' %}"
+           class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+           {% if current == 'results' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+          <i class="fa-solid fa-square-poll-vertical w-5 text-center"></i>
+          <span>Results</span>
+        </a>
+
+        <a href="{% url 'student:library' %}"
+           class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+           {% if current == 'library' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+          <i class="fa-solid fa-book-open w-5 text-center"></i>
+          <span>Library</span>
+        </a>
+      {% endif %}
+
+      <a href="{% url 'student:profile' %}"
+         class="flex items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+         {% if current == 'profile' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+        <i class="fa-solid fa-user w-5 text-center"></i>
+        <span>Profile</span>
+      </a>
+    </nav>
+
+    <div class="border-t border-slate-100 p-4 space-y-2">
+      <a href="{% url 'home' %}" class="flex items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition">
+        <i class="fa-solid fa-house w-5 text-center"></i>
+        <span>Public Home</span>
+      </a>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="flex w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 transition">
+          <i class="fa-solid fa-right-from-bracket w-5 text-center"></i>
+          <span>Logout</span>
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="flex flex-1 flex-col min-w-0">
+    <header class="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 sm:px-6 backdrop-blur">
+      <div class="flex items-center gap-3 min-w-0">
+        <button type="button" onclick="toggleStudentSidebar(true)" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 lg:hidden" aria-label="Open sidebar">
+          <i class="fa-solid fa-bars"></i>
+        </button>
+        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}Student Dashboard{% endblock %}</h1>
       </div>
 
-      <nav class="p-4 space-y-2.5">
-        <a href="{% url 'student:dashboard' %}" class="flex items-center gap-3 px-3 py-2.5 rounded-2xl font-semibold transition {% if current == 'dashboard' %}bg-indigo-500 text-white shadow-lg shadow-indigo-200{% else %}bg-indigo-50 text-indigo-700 hover:bg-indigo-100{% endif %}">
-          <span class="w-9 h-9 rounded-xl flex items-center justify-center {% if current == 'dashboard' %}bg-white/25{% else %}bg-indigo-200{% endif %}"><span class="material-icons text-xl">dashboard</span></span>
-          Dashboard
+      <div class="flex items-center gap-3">
+        {% if request.user.is_enrolled %}
+          {% include 'components/badge.html' with label='Enrolled' variant='green' icon='fa-solid fa-circle-check' %}
+        {% else %}
+          {% include 'components/badge.html' with label='Not Enrolled' variant='amber' icon='fa-solid fa-clock' %}
+        {% endif %}
+        <a href="{% url 'student:profile' %}" class="hidden sm:inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-600">
+          <i class="fa-solid fa-circle-user text-emerald-600"></i>
+          <span>{{ request.user.name }}</span>
         </a>
-
-        <a href="{% url 'student:tasks' %}" class="flex items-center gap-3 px-3 py-2.5 rounded-2xl font-semibold transition {% if current == 'tasks' %}bg-pink-500 text-white shadow-lg shadow-pink-200{% else %}bg-pink-50 text-pink-700 hover:bg-pink-100{% endif %}">
-          <span class="w-9 h-9 rounded-xl flex items-center justify-center {% if current == 'tasks' %}bg-white/25{% else %}bg-pink-200{% endif %}"><span class="material-icons text-xl">task_alt</span></span>
-          My Task
-        </a>
-
-        <a href="{% url 'student:library' %}" class="flex items-center gap-3 px-3 py-2.5 rounded-2xl font-semibold transition {% if current == 'library' %}bg-indigo-500 text-white shadow-lg shadow-indigo-200{% else %}bg-indigo-50 text-indigo-700 hover:bg-indigo-100{% endif %}">
-          <span class="w-9 h-9 rounded-xl flex items-center justify-center {% if current == 'library' %}bg-white/25{% else %}bg-indigo-200{% endif %}"><span class="material-icons text-xl">task_alt</span></span>
-          My Library
-        </a>
-
-        <a href="{% url 'student:results' %}" class="flex items-center gap-3 px-3 py-2.5 rounded-2xl font-semibold transition {% if current == 'results' %}bg-amber-500 text-white shadow-lg shadow-amber-200{% else %}bg-amber-50 text-amber-700 hover:bg-amber-100{% endif %}">
-          <span class="w-9 h-9 rounded-xl flex items-center justify-center {% if current == 'results' %}bg-white/25{% else %}bg-amber-200{% endif %}"><span class="material-icons text-xl">grade</span></span>
-          My Result
-        </a>
-
-        {% comment %} Pore feature add korle href="#" er jaygay url dite hobe {% endcomment %}
-        <a href="#" class="flex items-center gap-3 px-3 py-2.5 rounded-2xl font-semibold bg-sky-50 text-sky-700 hover:bg-sky-100 transition">
-          <span class="w-9 h-9 rounded-xl bg-sky-200 flex items-center justify-center"><span class="material-icons text-xl">trending_up</span></span>
-          <span class="flex-1">My Performance</span>
-          <span class="text-[10px] px-2 py-0.5 rounded-full bg-sky-200 text-sky-800">Soon</span>
-        </a>
-
-        <a href="#" class="flex items-center gap-3 px-3 py-2.5 rounded-2xl font-semibold bg-emerald-50 text-emerald-700 hover:bg-emerald-100 transition">
-          <span class="w-9 h-9 rounded-xl bg-emerald-200 flex items-center justify-center"><span class="material-icons text-xl">payments</span></span>
-          <span class="flex-1">Financial Details</span>
-          <span class="text-[10px] px-2 py-0.5 rounded-full bg-emerald-200 text-emerald-800">Soon</span>
-        </a>
-      </nav>
-
-      <div class="px-4 pb-6">
-        <form method="post" action="{% url 'logout' %}">
-          {% csrf_token %}
-          <button type="submit" class="w-full flex items-center gap-3 px-3 py-2.5 rounded-2xl font-semibold bg-rose-500 text-white hover:bg-rose-600 shadow-md shadow-rose-200 transition">
-            <span class="w-9 h-9 rounded-xl bg-white/25 flex items-center justify-center"><span class="material-icons text-xl">logout</span></span>
-            Logout
-          </button>
-        </form>
       </div>
-    </aside>
+    </header>
 
-    <section class="flex-1 min-w-0">
-      <div class="bg-white/80 backdrop-blur border-b border-slate-200 px-4 sm:px-6 py-3 flex items-center gap-3">
-        <label for="sidebar-toggle" class="w-10 h-10 rounded-xl hover:bg-slate-100 flex items-center justify-center text-slate-600 cursor-pointer" title="Toggle menu">
-          <span class="material-icons">menu</span>
-        </label>
-        <h1 class="text-lg font-extrabold text-slate-800">{% block heading %}Student Dashboard{% endblock %}</h1>
-      </div>
-
-      <div class="p-4 sm:p-8 max-w-5xl">
+    <main class="flex-1 p-4 sm:p-6 lg:p-8">
+      <div class="mx-auto max-w-6xl">
         {% block student_content %}{% endblock %}
       </div>
-    </section>
+    </main>
   </div>
-  {% endwith %}
+</div>
+
+<script>
+  function toggleStudentSidebar(open) {
+    const sidebar = document.getElementById('student-sidebar');
+    const backdrop = document.getElementById('student-sidebar-backdrop');
+    if (!sidebar || !backdrop) return;
+    sidebar.classList.toggle('-translate-x-full', !open);
+    backdrop.classList.toggle('hidden', !open);
+  }
+</script>
+{% endwith %}
 {% endblock %}

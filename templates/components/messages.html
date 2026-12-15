@@ -1,0 +1,35 @@
+{% if messages %}
+  <div id="toast-container" class="fixed top-5 right-5 z-50 flex flex-col gap-3 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+    {% for message in messages %}
+      <div
+        role="alert"
+        class="toast-auto pointer-events-auto flex items-start gap-3 rounded-xl border bg-white px-4 py-3.5 shadow-lg
+        {% if 'error' in message.tags %}
+          border-red-200 border-l-4 border-l-red-500 text-red-800
+        {% elif 'warning' in message.tags %}
+          border-amber-200 border-l-4 border-l-amber-500 text-amber-800
+        {% elif 'success' in message.tags %}
+          border-emerald-200 border-l-4 border-l-emerald-500 text-emerald-800
+        {% else %}
+          border-slate-200 border-l-4 border-l-emerald-500 text-slate-800
+        {% endif %}"
+      >
+        <span class="mt-0.5 shrink-0">
+          {% if 'error' in message.tags %}
+            <i class="fa-solid fa-circle-exclamation text-red-500"></i>
+          {% elif 'warning' in message.tags %}
+            <i class="fa-solid fa-triangle-exclamation text-amber-500"></i>
+          {% elif 'success' in message.tags %}
+            <i class="fa-solid fa-circle-check text-emerald-600"></i>
+          {% else %}
+            <i class="fa-solid fa-circle-info text-emerald-600"></i>
+          {% endif %}
+        </span>
+        <p class="flex-1 text-sm font-medium text-slate-700">{{ message }}</p>
+        <button type="button" onclick="this.closest('[role=alert]').remove()" class="text-slate-400 hover:text-slate-600" aria-label="Dismiss message">
+          <i class="fa-solid fa-xmark text-sm"></i>
+        </button>
+      </div>
+    {% endfor %}
+  </div>
+{% endif %}

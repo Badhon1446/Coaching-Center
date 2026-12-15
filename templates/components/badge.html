@@ -1,0 +1,15 @@
+{# Usage: {% include 'components/badge.html' with label='Active' variant='green' icon='fa-solid fa-check' %} #}
+<span class="inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold
+  {% if variant == 'green' or variant == 'emerald' %}
+    bg-emerald-50 text-emerald-700 ring-1 ring-inset ring-emerald-200
+  {% elif variant == 'amber' %}
+    bg-amber-50 text-amber-700 ring-1 ring-inset ring-amber-200
+  {% elif variant == 'red' %}
+    bg-red-50 text-red-700 ring-1 ring-inset ring-red-200
+  {% else %}
+    bg-slate-100 text-slate-700 ring-1 ring-inset ring-slate-200
+  {% endif %}
+  {{ extra_class|default:'' }}">
+  {% if icon %}<i class="{{ icon }} text-[11px]"></i>{% endif %}
+  {{ label }}
+</span>

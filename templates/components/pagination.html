@@ -1,0 +1,24 @@
+{# Usage: {% include 'components/pagination.html' with page_obj=page_obj query_params=query_params %} #}
+{% if page_obj.has_other_pages %}
+  <nav class="mt-8 flex items-center justify-center gap-2" aria-label="Pagination">
+    {% if page_obj.has_previous %}
+      <a href="?page={{ page_obj.previous_page_number }}{% if query_params %}&{{ query_params }}{% endif %}"
+         class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+         aria-label="Previous page">
+        <i class="fa-solid fa-chevron-left text-xs"></i>
+      </a>
+    {% endif %}
+
+    <span class="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-semibold text-white">
+      Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}
+    </span>
+
+    {% if page_obj.has_next %}
+      <a href="?page={{ page_obj.next_page_number }}{% if query_params %}&{{ query_params }}{% endif %}"
+         class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 transition hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700"
+         aria-label="Next page">
+        <i class="fa-solid fa-chevron-right text-xs"></i>
+      </a>
+    {% endif %}
+  </nav>
+{% endif %}
