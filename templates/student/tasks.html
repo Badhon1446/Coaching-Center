@@ -1,22 +1,22 @@
 {% extends 'layouts/student.html' %}
 
-{% block page_title %}My Task{% endblock %}
-{% block heading %}My Task{% endblock %}
+{% block page_title %}My Tasks{% endblock %}
+{% block heading %}My Tasks{% endblock %}
 
 {% block student_content %}
-  <div class="rounded-3xl p-6 mb-6 text-white bg-gradient-to-r from-pink-500 to-orange-400 shadow-lg shadow-pink-200/60">
-    <h2 class="text-2xl font-extrabold">Your tasks 📝</h2>
-    <p class="text-white/90 mt-1">{{ tasks|length }} task{{ tasks|length|pluralize }} for {{ request.user.batch|default:'your batch' }}</p>
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+    <div>
+      <h2 class="text-lg font-bold text-slate-900">Assigned Tasks</h2>
+      <p class="mt-0.5 text-sm text-slate-500">Tasks assigned to your approved batch(es).</p>
+    </div>
+    {% include 'components/badge.html' with label=tasks|length|stringformat:"s"|add:" Tasks" variant='emerald' icon='fa-solid fa-list-check' %}
   </div>
 
   <div class="space-y-3">
     {% for task in tasks %}
       {% include 'components/task_card.html' with task=task %}
     {% empty %}
-      <div class="text-center py-12 bg-white rounded-2xl border border-dashed border-slate-300 text-slate-500">
-        <p class="text-4xl">🎉</p>
-        <p class="mt-2 font-semibold">No tasks yet. Enjoy your free time!</p>
-      </div>
+      {% include 'components/empty_state.html' with icon='fa-solid fa-clipboard-check' title='No tasks yet' description='No tasks have been assigned to your batch.' %}
     {% endfor %}
   </div>
 {% endblock %}

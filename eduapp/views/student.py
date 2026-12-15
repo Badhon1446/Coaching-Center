@@ -1,5 +1,6 @@
 from django.contrib import messages
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from eduapp.form import TaskSubmissionForm
@@ -8,18 +9,56 @@ from eduapp.views.decorators import enrolled_required, student_required
 
 
 def _student_tasks(user):
-    return Task.objects.filter(batch=user.batch).select_related('subject').order_by('-dateline')
+    return (
+        Task.objects.filter(batch__in=user.approved_batches)
+        .select_related('subject', 'batch')
+        .order_by('-dateline')
+    )
 
 
 @student_required
 def student_dashboard(request):
     user = request.user
-    tasks = Task.objects.filter(batch=user.batch)
-    results = Result.objects.filter(task__batch=user.batch, student=user)
-    return render(request, 'student/dashboard.html', {
-        'tasks': tasks,
-        'results': results,
-    })
+    enrollments = list(
+        Enrollment.objects.filter(student=user)
+        .select_related('course', 'batch')
+        .order_by('-created_at')
+    )
+    approved_enrollments = [e for e in enrollments if e.status == Enrollment.Status.APPROVED]
+    pending_enrollments = [e for e in enrollments if e.status == Enrollment.Status.PENDING]
+    rejected_enrollments = [e for e in enrollments if e.status == Enrollment.Status.REJECTED]
+
+    context = {
+        'enrollments': enrollments,
+        'approved_enrollments': approved_enrollments,
+        'pending_enrollments': pending_enrollments,
+        'rejected_enrollments': rejected_enrollments,
+    }
+
+    if user.is_enrolled:
+        approved_batches = user.approved_batches
+        tasks = _student_tasks(user)
+        results = (
+            Result.objects.filter(student=user, task__batch__in=approved_batches)
+            .select_related('task', 'task__subject')
+            .order_by('-created_at')
+        )
+        resources_count = Resource.objects.filter(batch__in=approved_batches).count()
+        context.update({
+            'approved_batches': approved_batches,
+            'tasks': tasks,
+            'results': results,
+            'resources_count': resources_count,
+        })
+    else:
+        enrollment_by_course = {e.course_id: e for e in enrollments}
+        courses = Course.objects.filter(is_published=True).order_by('-created_at')[:6]
+        context['course_cards'] = [
+            {'course': c, 'enrollment': enrollment_by_course.get(c.id)}
+            for c in courses
+        ]
+
+    return render(request, 'student/dashboard.html', context)
 
 
 @enrolled_required
@@ -29,14 +68,22 @@ def show_task(request):
 
 @enrolled_required
 def task_details_std(request, id):
-    task = get_object_or_404(Task, id=id)
-    return render(request, 'student/task_detail.html', {'task': task})
+    task = get_object_or_404(
+        Task.objects.select_related('subject', 'batch', 'assign_teacher__user'),
+        id=id,
+        batch__in=request.user.approved_batches,
+    )
+    submission = TaskSubmissions.objects.filter(student=request.user, task=task).first()
+    return render(request, 'student/task_detail.html', {
+        'task': task,
+        'submission': submission,
+    })
 
 
 @enrolled_required
 def submit_task(request, id):
     user = request.user
-    task = get_object_or_404(Task, id=id, batch=user.batch)
+    task = get_object_or_404(Task, id=id, batch__in=user.approved_batches)
     submission = TaskSubmissions.objects.filter(student=user, task=task).first()
 
     if request.method == 'POST':
@@ -70,20 +117,26 @@ def submit_task(request, id):
 @enrolled_required
 @require_POST
 def submit_task_issue(request, task_id):
-    task = get_object_or_404(Task, id=task_id)
+    task = get_object_or_404(Task, id=task_id, batch__in=request.user.approved_batches)
     text = request.POST.get('issu', '').strip()
     if not text:
         messages.error(request, 'Please write your issue first.')
     else:
         TaskIssu.objects.create(task=task, student=request.user, issu=text)
         messages.success(request, 'Your issue has been sent to the teacher.')
-    return redirect(request.META.get('HTTP_REFERER') or 'student:dashboard')
+
+    referer = request.META.get('HTTP_REFERER', '')
+    if referer and url_has_allowed_host_and_scheme(
+        referer, allowed_hosts={request.get_host()}, require_https=request.is_secure()
+    ):
+        return redirect(referer)
+    return redirect('student:task_detail', id=task.id)
 
 
 @enrolled_required
 def show_result(request):
     results = (
-        Result.objects.filter(student=request.user)
+        Result.objects.filter(student=request.user, task__batch__in=request.user.approved_batches)
         .select_related('task', 'task__subject', 'task__batch')
         .order_by('-created_at')
     )
@@ -93,7 +146,7 @@ def show_result(request):
 @enrolled_required
 def my_library(request):
     resources = (
-        Resource.objects.filter(batch=request.user.batch)
+        Resource.objects.filter(batch__in=request.user.approved_batches)
         .select_related('teacher', 'batch')
         .order_by('-created_at')
     )
@@ -105,11 +158,13 @@ def student_profile(request):
     user = request.user
     social_account = user.socialaccount_set.filter(provider='google').first()
     google_picture = social_account.extra_data.get('picture') if social_account else None
+    approved_enrollments = user.enrollments.filter(status=Enrollment.Status.APPROVED).select_related('course', 'batch')
     return render(request, 'student/profile.html', {
         'profile': user,
         'teacher': None,
         'role': 'Student',
         'google_picture': google_picture,
+        'approved_enrollments': approved_enrollments,
     })
 
 
