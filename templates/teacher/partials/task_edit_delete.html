@@ -1,0 +1,63 @@
+{# Edit + delete for tasks, ONE template each, reused for every task through the ONE shared modal. #}
+{# A trigger button needs: data-title, data-dateline (YYYY-MM-DD), data-description, data-update-url, data-delete-url #}
+{# Usage: onclick="TaskUI.edit(this)"  /  onclick="TaskUI.remove(this)" #}
+<template id="task-edit-tpl">
+  <form method="POST" class="space-y-4">
+    {% csrf_token %}
+    <div>
+      <label class="mb-1.5 block text-sm font-semibold text-slate-700">Task Title</label>
+      <input type="text" name="title" required class="sd-input" />
+    </div>
+    <div>
+      <label class="mb-1.5 block text-sm font-semibold text-slate-700">Deadline</label>
+      <input type="date" name="dateline" required class="sd-input" />
+    </div>
+    <div>
+      <label class="mb-1.5 block text-sm font-semibold text-slate-700">Description</label>
+      <textarea name="description" rows="4" class="sd-input"></textarea>
+    </div>
+    <div class="flex justify-end gap-3 pt-2">
+      <button type="button" onclick="AppModal.close()" class="sd-btn-secondary">Cancel</button>
+      <button type="submit" class="sd-btn-primary"><i class="fa-solid fa-floppy-disk"></i> Save Changes</button>
+    </div>
+  </form>
+</template>
+
+<template id="task-delete-tpl">
+  <form method="POST" class="space-y-5">
+    {% csrf_token %}
+    <div class="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4">
+      <i class="fa-solid fa-triangle-exclamation mt-0.5 text-red-600"></i>
+      <p class="text-sm text-red-800">
+        You are about to delete <span data-role="task-name" class="font-bold"></span>.
+        All its submissions, issues and results will be removed too. This cannot be undone.
+      </p>
+    </div>
+    <div class="flex justify-end gap-3">
+      <button type="button" onclick="AppModal.close()" class="sd-btn-secondary">Cancel</button>
+      <button type="submit" class="sd-btn-danger"><i class="fa-solid fa-trash"></i> Delete Task</button>
+    </div>
+  </form>
+</template>
+
+<script>
+  window.TaskUI = window.TaskUI || {};
+
+  window.TaskUI.edit = function (btn) {
+    const d = btn.dataset;
+    AppModal.open({ title: 'Edit Task', subtitle: d.title, templateId: 'task-edit-tpl' });
+    const form = document.querySelector('#shared-modal-body form');
+    form.action = d.updateUrl;
+    form.elements.title.value = d.title || '';
+    form.elements.dateline.value = d.dateline || '';
+    form.elements.description.value = d.description || '';
+  };
+
+  window.TaskUI.remove = function (btn) {
+    const d = btn.dataset;
+    AppModal.open({ title: 'Delete Task', templateId: 'task-delete-tpl', size: 'max-w-md' });
+    const form = document.querySelector('#shared-modal-body form');
+    form.action = d.deleteUrl;
+    form.querySelector('[data-role="task-name"]').textContent = d.title || 'this task';
+  };
+</script>

@@ -103,7 +103,7 @@
         <button type="button" onclick="toggleTeacherSidebar(true)" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 lg:hidden" aria-label="Open sidebar">
           <i class="fa-solid fa-bars"></i>
         </button>
-        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}Teacher Dashboard{% endblock %}</h1>
+        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}{% if current == 'dashboard' %}Dashboard{% elif current == 'tasks' or current == 'task_detail' %}Tasks{% elif current == 'submissions' or current == 'task_submissions' %}Submissions{% elif current == 'results' or current == 'add_result' %}Results{% elif current == 'resources' or current == 'add_resource' %}Resources{% elif current == 'issues' %}Issues{% elif current == 'blog' or current == 'blog_create' or current == 'blog_edit' or current == 'blog_delete' %}Blog{% elif current == 'profile' %}Profile{% else %}Teacher Portal{% endif %}{% endblock %}</h1>
       </div>
 
       <a href="{% url 'teacher:profile' %}" class="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-600">

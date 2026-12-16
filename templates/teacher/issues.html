@@ -1,0 +1,72 @@
+{% extends 'layouts/teacher.html' %}
+
+{% block title %}Student Issues | SUN-DIAL{% endblock %}
+
+{% block teacher_content %}
+  <div class="mb-6">
+    <h2 class="text-2xl font-bold text-slate-900">Student Issues</h2>
+    <p class="mt-1 text-sm text-slate-500">{{ issues|length }} issue{{ issues|length|pluralize }} reported on your tasks.</p>
+  </div>
+
+  {% if issues %}
+    <div class="mb-4">
+      <input type="search" id="issueFilter" placeholder="Search by student, task or text..." class="sd-input max-w-md" />
+    </div>
+
+    <div id="issueList" class="space-y-3">
+      {% for issue in issues %}
+        <div class="issue-row rounded-2xl border border-slate-200 bg-white p-5 shadow-sm"
+             data-search="{{ issue.student.name|lower }} {{ issue.task.title|lower }} {{ issue.issu|lower }}">
+          <div class="mb-3 flex flex-wrap items-start justify-between gap-3">
+            <div class="flex min-w-0 items-center gap-3">
+              <div class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-amber-50 text-amber-600">
+                <i class="fa-solid fa-user-graduate"></i>
+              </div>
+              <div class="min-w-0">
+                <p class="truncate font-semibold text-slate-800">{{ issue.student.name }}</p>
+                <p class="truncate text-xs text-slate-500">{{ issue.student.email }}</p>
+              </div>
+            </div>
+            <span class="text-xs text-slate-500"><i class="fa-regular fa-clock mr-1"></i>{{ issue.created_at|date:'d M Y, h:i A' }}</span>
+          </div>
+
+          <p class="mb-4 whitespace-pre-line break-words rounded-xl bg-slate-50 p-3.5 text-sm leading-6 text-slate-700">{{ issue.issu }}</p>
+
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-2">
+              {% include 'components/badge.html' with label=issue.task.subject.name variant='emerald' %}
+              {% include 'components/badge.html' with label=issue.task.batch.name variant='slate' %}
+            </div>
+            <a href="{% url 'teacher:task_detail' issue.task.id %}" class="text-sm font-semibold text-emerald-700 hover:text-emerald-800">
+              {{ issue.task.title }} <i class="fa-solid fa-arrow-right ml-1"></i>
+            </a>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+    <p id="issueNoMatch" class="hidden py-10 text-center text-sm text-slate-500">No issue matches your search.</p>
+  {% else %}
+    {% include 'components/empty_state.html' with icon='fa-solid fa-circle-check' title='No issues reported' description='When a student reports a problem on one of your tasks, it will show up here.' %}
+  {% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    const input = document.getElementById('issueFilter');
+    if (!input) return;
+    const rows = document.querySelectorAll('.issue-row');
+    const empty = document.getElementById('issueNoMatch');
+    input.addEventListener('input', function () {
+      const q = input.value.trim().toLowerCase();
+      let visible = 0;
+      rows.forEach(function (row) {
+        const show = !q || row.dataset.search.includes(q);
+        row.classList.toggle('hidden', !show);
+        if (show) visible++;
+      });
+      empty.classList.toggle('hidden', visible !== 0);
+    });
+  })();
+</script>
+{% endblock %}

@@ -4,7 +4,7 @@
 {% block teacher_content %}
 <div class="mx-auto max-w-4xl px-4 pt-6 pb-6 text-slate-800">
 
-  <a href="{% url 'teacher:results' %}" class="mb-4 inline-flex items-center gap-2 text-sm font-medium text-indigo-700 hover:text-indigo-900">
+  <a href="{% url 'teacher:results' %}" class="mb-4 inline-flex items-center gap-2 text-sm font-medium text-emerald-700 hover:text-emerald-900">
     <i class="fa-solid fa-arrow-left"></i> অন্য task বেছে নিন
   </a>
 
@@ -24,7 +24,7 @@
         <b id="arDone" class="text-lg text-slate-800">0</b> / <span id="arTotal">{{ rows|length }}</span> জনের নম্বর দেওয়া হয়েছে
       </p>
       <div class="h-2 overflow-hidden rounded-full bg-slate-200">
-        <div id="arBar" class="h-full w-0 bg-indigo-700 transition-all duration-200"></div>
+        <div id="arBar" class="h-full w-0 bg-emerald-700 transition-all duration-200"></div>
       </div>
     </div>
   </div>
@@ -36,7 +36,7 @@
     <!-- Search -->
     <div class="mb-3">
       <input type="search" id="arSearch"
-             class="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm placeholder-slate-400 focus:border-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-700/30"
+             class="w-full rounded-lg border border-slate-300 bg-white px-3.5 py-2.5 text-sm placeholder-slate-400 focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/30"
              placeholder="শিক্ষার্থীর নাম বা ID দিয়ে খুঁজুন" aria-label="শিক্ষার্থী খুঁজুন">
     </div>
 
@@ -54,7 +54,7 @@
       <div class="ar-row flex items-center gap-3 border-t border-slate-200 px-4 py-3"
            data-search="{{ row.student|lower }} {{ row.student.id }}">
 
-        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-indigo-50 font-bold text-indigo-700" aria-hidden="true">
+        <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 font-bold text-emerald-700" aria-hidden="true">
           {{ row.student|stringformat:"s"|slice:":1"|upper }}
         </div>
 
@@ -65,7 +65,7 @@
 
         <div class="hidden w-36 sm:block">
           {% if row.result %}
-            <span class="inline-block rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs text-indigo-700">নম্বর দেওয়া হয়েছে</span>
+            <span class="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs text-emerald-700">নম্বর দেওয়া হয়েছে</span>
           {% else %}
             <span class="inline-block rounded-full bg-amber-50 px-2.5 py-0.5 text-xs text-amber-700">বাকি</span>
           {% endif %}
@@ -73,7 +73,7 @@
 
         <div class="w-28">
           <input type="number"
-                 class="ar-marks w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-right text-base focus:border-indigo-700 focus:outline-none focus:ring-2 focus:ring-indigo-700/30"
+                 class="ar-marks w-full rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-right text-base focus:border-emerald-700 focus:outline-none focus:ring-2 focus:ring-emerald-700/30"
                  name="marks_{{ row.student.id }}"
                  id="marks_{{ row.student.id }}"
                  min="0" max="99.99" step="0.01"
@@ -93,7 +93,7 @@
     <div class="sticky bottom-0 z-20 mt-4 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-lg">
       <span id="arHint" class="text-sm text-slate-500">কোনো পরিবর্তন নেই</span>
       <button type="submit"
-              class="rounded-lg bg-indigo-700 px-6 py-2.5 font-semibold text-white hover:bg-indigo-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-indigo-700/30">
+              class="rounded-lg bg-emerald-700 px-6 py-2.5 font-semibold text-white hover:bg-emerald-800 focus:outline-none focus-visible:ring-4 focus-visible:ring-emerald-700/30">
         নম্বর সংরক্ষণ করুন
       </button>
     </div>
@@ -117,7 +117,7 @@
   var search  = document.getElementById('arSearch');
   var rowsEl  = document.querySelectorAll('#arSheet .ar-row');
   var noMatch = document.getElementById('arNoMatch');
-  var CHANGED = ['border-indigo-700', 'bg-indigo-50'];
+  var CHANGED = ['border-emerald-700', 'bg-emerald-50'];
   var dirty = false;
 
   function refresh() {

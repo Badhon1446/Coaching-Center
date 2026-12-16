@@ -1,0 +1,65 @@
+{# Create-task form, opened inside the ONE shared modal: AppModal.open({ title, templateId: 'task-create-tpl' }) #}
+{# Needs context: subjects, batches (list of {batch, subjects}) #}
+<template id="task-create-tpl">
+  <form method="POST" action="{% url 'teacher:task_create' %}" enctype="multipart/form-data" class="space-y-4">
+    {% csrf_token %}
+    <div>
+      <label class="mb-1.5 block text-sm font-semibold text-slate-700">Task Title</label>
+      <input type="text" name="title" required placeholder="Enter task title" class="sd-input" />
+    </div>
+
+    <div class="grid gap-4 sm:grid-cols-2">
+      <div>
+        <label class="mb-1.5 block text-sm font-semibold text-slate-700">Subject</label>
+        <select name="subject" required class="sd-input">
+          <option value="">Select Subject</option>
+          {% for subject in subjects %}
+            <option value="{{ subject.id }}">{{ subject.name }}</option>
+          {% endfor %}
+        </select>
+        {% if not subjects %}
+          <p class="mt-1 text-xs text-red-600">No subject assigned to you yet. Contact admin.</p>
+        {% endif %}
+      </div>
+      <div>
+        <label class="mb-1.5 block text-sm font-semibold text-slate-700">Batch</label>
+        <select name="batch" required class="sd-input">
+          <option value="">Select Batch</option>
+          {% for item in batches %}
+            <option value="{{ item.batch.id }}">{{ item.batch.name }}</option>
+          {% endfor %}
+        </select>
+        {% if not batches %}
+          <p class="mt-1 text-xs text-red-600">No batch assigned to you yet. Contact admin.</p>
+        {% endif %}
+      </div>
+    </div>
+
+    <div>
+      <label class="mb-1.5 block text-sm font-semibold text-slate-700">Deadline</label>
+      <input type="date" name="dateline" required class="sd-input" />
+    </div>
+
+    <div>
+      <label class="mb-1.5 block text-sm font-semibold text-slate-700">Description</label>
+      <textarea name="description" rows="4" placeholder="Write task details..." class="sd-input"></textarea>
+    </div>
+
+    <div>
+      <label class="mb-1.5 block text-sm font-semibold text-slate-700">Attach File <span class="font-normal text-slate-400">(optional)</span></label>
+      <input type="file" name="add_file" class="sd-input file:mr-3 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-3 file:py-1.5 file:text-sm file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100" />
+    </div>
+
+    <div class="flex justify-end gap-3 pt-2">
+      <button type="button" onclick="AppModal.close()" class="sd-btn-secondary">Cancel</button>
+      <button type="submit" class="sd-btn-primary"><i class="fa-solid fa-plus"></i> Create Task</button>
+    </div>
+  </form>
+</template>
+
+<script>
+  window.TaskUI = window.TaskUI || {};
+  window.TaskUI.create = function () {
+    AppModal.open({ title: 'Create New Task', subtitle: 'Give a task to your students', templateId: 'task-create-tpl' });
+  };
+</script>

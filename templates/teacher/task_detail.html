@@ -1,16 +1,134 @@
 {% extends 'layouts/teacher.html' %}
 
-{% block title %}{{ task.title }} | Teacher Task Detail{% endblock %}
+{% block title %}{{ task.title }} | SUN-DIAL{% endblock %}
 
 {% block teacher_content %}
-<div class="max-w-4xl mx-auto p-6">
-  <a href="{% url 'teacher:dashboard' %}" class="inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800 mb-4">
-    <i class="fa-solid fa-arrow-left"></i> Back to Dashboard
+  {% now "Y-m-d" as today %}
+  {% url 'teacher:task_submissions' task.id as task_submissions_url %}
+  {% url 'teacher:add_result' task.id as add_result_url %}
+
+  <a href="{% url 'teacher:tasks' %}" class="mb-4 inline-flex items-center gap-2 text-sm font-semibold text-emerald-700 hover:text-emerald-800">
+    <i class="fa-solid fa-arrow-left"></i> Back to Tasks
   </a>
-  <div class="bg-white rounded-2xl border border-slate-200 p-6 shadow-sm">
-    <h1 class="text-2xl font-bold text-slate-800">{{ task.title }}</h1>
-    <p class="text-sm text-slate-500 mt-1">{{ task.subject }} · {{ task.batch }} · Due {{ task.dateline|date:"d M Y, h:i A" }}</p>
-    <div class="mt-4 text-slate-700 whitespace-pre-line">{{ task.description }}</div>
+
+  {# ---------- Header ---------- #}
+  <div class="mb-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+    <div class="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <div class="min-w-0">
+        <div class="mb-3 flex flex-wrap items-center gap-2">
+          {% include 'components/badge.html' with label=task.subject.name variant='emerald' icon='fa-solid fa-book' %}
+          {% include 'components/badge.html' with label=task.batch.name variant='slate' icon='fa-solid fa-users' %}
+          {% if task.dateline|date:'Y-m-d' < today %}
+            {% include 'components/badge.html' with label='Overdue' variant='red' %}
+          {% endif %}
+        </div>
+        <h2 class="break-words text-2xl font-bold text-slate-900">{{ task.title }}</h2>
+        <p class="mt-2 text-sm text-slate-500">
+          <i class="fa-regular fa-calendar mr-1.5"></i>Deadline: <span class="font-semibold text-slate-700">{{ task.dateline|date:'d M Y' }}</span>
+        </p>
+      </div>
+
+      <div class="flex flex-wrap gap-2">
+        <button type="button"
+                onclick="TaskUI.edit(this)"
+                data-title="{{ task.title }}"
+                data-dateline="{{ task.dateline|date:'Y-m-d' }}"
+                data-description="{{ task.description }}"
+                data-update-url="{% url 'teacher:task_update' task.id %}"
+                class="sd-btn-secondary"><i class="fa-solid fa-pen"></i> Edit</button>
+        <button type="button"
+                onclick="TaskUI.remove(this)"
+                data-title="{{ task.title }}"
+                data-delete-url="{% url 'teacher:task_delete' task.id %}"
+                class="inline-flex items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 px-5 py-2.5 text-sm font-semibold text-red-700 transition hover:bg-red-100">
+          <i class="fa-solid fa-trash"></i> Delete
+        </button>
+      </div>
+    </div>
   </div>
-</div>
+
+  {# ---------- Stats ---------- #}
+  <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+    {% include 'components/card.html' with title='Submissions' value=submissions|length icon='fa-solid fa-inbox' tone='emerald' %}
+    {% include 'components/card.html' with title='Graded' value=results_count subtitle='Students with marks' icon='fa-solid fa-square-poll-vertical' tone='slate' %}
+    {% include 'components/card.html' with title='Issues' value=issues|length icon='fa-solid fa-triangle-exclamation' tone='amber' %}
+  </div>
+
+  <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
+    <div class="space-y-6 lg:col-span-2">
+      {# ---------- Description ---------- #}
+      <section class="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <h3 class="mb-3 font-bold text-slate-900">Description</h3>
+        {% if task.description %}
+          <p class="whitespace-pre-line break-words text-sm leading-6 text-slate-600">{{ task.description }}</p>
+        {% else %}
+          <p class="text-sm italic text-slate-400">No description provided.</p>
+        {% endif %}
+
+        {% if task.add_file %}
+          <div class="mt-5 border-t border-slate-100 pt-4">
+            <p class="mb-2 text-sm font-semibold text-slate-700">Attached file</p>
+            <a href="{{ task.add_file.url }}" target="_blank" rel="noopener noreferrer" class="inline-flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-800 transition hover:bg-emerald-100">
+              <i class="fa-solid fa-file-arrow-down"></i> View / Download
+            </a>
+          </div>
+        {% endif %}
+      </section>
+
+      {# ---------- Submissions ---------- #}
+      <section class="rounded-2xl border border-slate-200 bg-white shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-6 py-4">
+          <h3 class="font-bold text-slate-900">Submissions</h3>
+          <div class="flex gap-2">
+            {% include 'components/button.html' with href=task_submissions_url label='Read Answers' icon='fa-solid fa-book-open' variant='secondary' size='sm' %}
+            {% include 'components/button.html' with href=add_result_url label='Add Marks' icon='fa-solid fa-square-poll-vertical' size='sm' %}
+          </div>
+        </div>
+        <div class="divide-y divide-slate-100">
+          {% for s in submissions %}
+            <div class="flex items-center justify-between gap-3 px-6 py-3.5">
+              <div class="flex min-w-0 items-center gap-3">
+                <div class="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-emerald-50 text-emerald-700">
+                  <i class="fa-solid fa-user-graduate text-sm"></i>
+                </div>
+                <div class="min-w-0">
+                  <p class="truncate text-sm font-semibold text-slate-800">{{ s.student.name }}</p>
+                  <p class="truncate text-xs text-slate-500">{{ s.student.email }}</p>
+                </div>
+              </div>
+              <div class="flex shrink-0 items-center gap-3 text-xs text-slate-500">
+                {% if s.upload %}<i class="fa-solid fa-paperclip text-emerald-600" title="File attached"></i>{% endif %}
+                <span>{{ s.submited_at|date:'d M, h:i A' }}</span>
+              </div>
+            </div>
+          {% empty %}
+            <div class="px-6 py-10 text-center text-sm text-slate-500">No student has submitted this task yet.</div>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+
+    {# ---------- Issues ---------- #}
+    <section class="rounded-2xl border border-slate-200 bg-white shadow-sm lg:col-span-1">
+      <div class="border-b border-slate-100 px-6 py-4">
+        <h3 class="font-bold text-slate-900">Student Issues</h3>
+        <p class="text-xs text-slate-500">Questions reported on this task</p>
+      </div>
+      <div class="divide-y divide-slate-100">
+        {% for issue in issues %}
+          <div class="px-6 py-4">
+            <div class="mb-1.5 flex items-center justify-between gap-2">
+              <p class="truncate text-sm font-semibold text-slate-800">{{ issue.student.name }}</p>
+              <span class="shrink-0 text-xs text-slate-400">{{ issue.created_at|date:'d M' }}</span>
+            </div>
+            <p class="whitespace-pre-line break-words text-sm text-slate-600">{{ issue.issu }}</p>
+          </div>
+        {% empty %}
+          <div class="px-6 py-10 text-center text-sm text-slate-500">No issues reported.</div>
+        {% endfor %}
+      </div>
+    </section>
+  </div>
+
+  {% include 'teacher/partials/task_edit_delete.html' %}
 {% endblock %}
