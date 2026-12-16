@@ -167,6 +167,55 @@ def student_profile(request):
         'approved_enrollments': approved_enrollments,
     })
 
+# from django.shortcuts import render, redirect
+# from django.contrib import messages
+
+@student_required
+def student_edit_profile(request):
+    user = request.user
+
+    if request.method == 'POST':
+        name = request.POST.get('name', '').strip()
+        phone = request.POST.get('phone', '').strip()
+        address = request.POST.get('address', '').strip()
+        profile_picture = request.FILES.get('profile_picture')
+
+        # Validation
+        if not name:
+            messages.error(request, 'Full name is required.')
+            return redirect('student:edit_profile')
+
+        if len(phone) > 11:
+            messages.error(request, 'Phone number cannot exceed 11 characters.')
+            return redirect('student:edit_profile')
+
+        # Update profile information
+        user.name = name
+        user.phone = phone
+        user.address = address
+
+        if profile_picture:
+            user.profile_picture = profile_picture
+
+        user.save()
+
+        messages.success(request, 'Your profile has been updated successfully.')
+        return redirect('student:profile')
+
+    social_account = user.socialaccount_set.filter(
+        provider='google'
+    ).first()
+
+    google_picture = (
+        social_account.extra_data.get('picture')
+        if social_account else None
+    )
+
+    return render(request, 'student/edit_profile.html', {
+        'profile': user,
+        'google_picture': google_picture,
+    })
+
 
 @student_required
 def enroll_catalog(request):

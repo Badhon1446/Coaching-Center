@@ -13,6 +13,7 @@ urlpatterns = [
     path('results/', student.show_result, name='results'),
     path('library/', student.my_library, name='library'),
     path('profile/', student.student_profile, name='profile'),
+    path('profile/edit/', student.student_edit_profile, name='edit_profile'),
     path('enroll/', student.enroll_catalog, name='enroll'),
     path('enroll/<slug:slug>/', student.enroll_course, name='enroll_course'),
 ]

@@ -1,0 +1,184 @@
+
+{% extends 'layouts/student.html' %}
+
+{% block page_title %}Edit Profile{% endblock %}
+{% block heading %}Edit Profile{% endblock %}
+
+{% block student_content %}
+
+<div class="max-w-3xl mx-auto space-y-6">
+
+  <div class="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+
+    <div class="h-24 bg-gradient-to-r from-emerald-700 to-emerald-600"></div>
+
+    <div class="px-6 pb-6">
+      <div class="-mt-12 flex items-end gap-4">
+
+        <div class="h-24 w-24 shrink-0 overflow-hidden rounded-2xl border-4 border-white bg-slate-100 shadow-md">
+
+          {% if profile.profile_picture %}
+            <img src="{{ profile.profile_picture.url }}"
+                 alt="{{ profile.name }}"
+                 class="h-full w-full object-cover"
+                 id="profilePreview">
+
+          {% elif google_picture %}
+            <img src="{{ google_picture }}"
+                 alt="{{ profile.name }}"
+                 referrerpolicy="no-referrer"
+                 class="h-full w-full object-cover"
+                 id="profilePreview">
+
+          {% else %}
+            <div class="flex h-full w-full items-center justify-center text-slate-400"
+                 id="profilePlaceholder">
+              <i class="fa-solid fa-user text-3xl"></i>
+            </div>
+
+            <img src=""
+                 id="profilePreview"
+                 class="hidden h-full w-full object-cover">
+          {% endif %}
+
+        </div>
+
+        <div class="pb-1">
+          <h2 class="text-xl font-bold text-slate-900">
+            Edit Your Profile
+          </h2>
+          <p class="text-sm text-slate-500">
+            Update your personal information
+          </p>
+        </div>
+
+      </div>
+    </div>
+
+    <form method="POST"
+          enctype="multipart/form-data"
+          class="border-t border-slate-100 p-6">
+
+      {% csrf_token %}
+
+      <h3 class="text-base font-bold text-slate-900">
+        Personal Information
+      </h3>
+
+      <div class="mt-5 space-y-5">
+
+        <!-- Profile Picture -->
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-slate-700">
+            Profile Picture
+          </label>
+
+          <input type="file"
+                 name="profile_picture"
+                 id="profilePictureInput"
+                 accept="image/*"
+                 class="block w-full rounded-xl border border-slate-200 p-3 text-sm file:mr-4 file:rounded-lg file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-700 hover:file:bg-emerald-100">
+          <p class="mt-1 text-xs text-slate-500">
+            Select a new image to update your profile picture.
+          </p>
+        </div>
+
+        <!-- Full Name -->
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-slate-700">
+            Full Name
+          </label>
+
+          <input type="text"
+                 name="name"
+                 value="{{ profile.name }}"
+                 required
+                 maxlength="250"
+                 class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100">
+        </div>
+
+        <!-- Email -->
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-slate-700">
+            Email Address
+          </label>
+
+          <input type="email"
+                 value="{{ profile.email }}"
+                 readonly
+                 class="w-full cursor-not-allowed rounded-xl border border-slate-200 bg-slate-100 px-4 py-3 text-sm text-slate-500">
+          <p class="mt-1 text-xs text-slate-500">
+            Email address cannot be changed here.
+          </p>
+        </div>
+
+        <!-- Phone -->
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-slate-700">
+            Phone Number
+          </label>
+
+          <input type="text"
+                 name="phone"
+                 value="{{ profile.phone }}"
+                 maxlength="11"
+                 class="w-full rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                 placeholder="Enter your phone number">
+        </div>
+
+        <!-- Address -->
+        <div>
+          <label class="mb-2 block text-sm font-semibold text-slate-700">
+            Address
+          </label>
+
+          <textarea name="address"
+                    rows="4"
+                    class="w-full resize-none rounded-xl border border-slate-300 px-4 py-3 text-sm outline-none transition focus:border-emerald-600 focus:ring-2 focus:ring-emerald-100"
+                    placeholder="Enter your address">{{ profile.address|default:'' }}</textarea>
+        </div>
+
+      </div>
+
+      <!-- Buttons -->
+      <div class="mt-7 flex flex-col-reverse gap-3 border-t border-slate-100 pt-5 sm:flex-row sm:justify-end">
+
+        <a href="{% url 'student:profile' %}"
+           class="rounded-xl border border-slate-300 px-5 py-3 text-center text-sm font-semibold text-slate-700 transition hover:bg-slate-50">
+          Cancel
+        </a>
+
+        <button type="submit"
+                class="rounded-xl bg-emerald-700 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-800">
+          <i class="fa-solid fa-save mr-2"></i>
+          Save Changes
+        </button>
+
+      </div>
+
+    </form>
+
+  </div>
+
+</div>
+
+<script>
+  const input = document.getElementById('profilePictureInput');
+  const preview = document.getElementById('profilePreview');
+  const placeholder = document.getElementById('profilePlaceholder');
+
+  input.addEventListener('change', function () {
+    const file = this.files[0];
+
+    if (file) {
+      preview.src = URL.createObjectURL(file);
+      preview.classList.remove('hidden');
+
+      if (placeholder) {
+        placeholder.classList.add('hidden');
+      }
+    }
+  });
+</script>
+
+{% endblock %}
