@@ -4,22 +4,22 @@ Branch: `feature/admin-portal`
 
 ## Done Steps
 - **Step 1: Blog API security fix**
-  - Updated `eduapp/api/views.py` with `IsBlogPostOwnerOrTeacherCreate` and `IsCommentOwnerOrSuperuser`.
-  - Updated `eduapp/api/serializers.py` (`CommentSerializers`) to reject comments on draft posts and validate parent comments.
-  - Added API security tests in `eduapp/tests/test_blog_api.py`.
+  - Updated `eduapp/api/views.py` and `eduapp/api/serializers.py`; added tests in `eduapp/tests/test_blog_api.py`.
 - **Step 2: Portal base**
-  - Added `admin_required` (superuser-only) to `eduapp/views/decorators.py`.
-  - Updated `eduapp/views/auth.py` (`dashboard`) to redirect superusers to `manage:dashboard`.
-  - Created `eduapp/views/admin_portal.py` and `eduapp/urls/admin_portal.py`, mounted at `/manage/` with namespace `manage` in `eduapp/urls/__init__.py`.
-  - Created `templates/layouts/admin.html` (matching `teacher.html` layout with only built links: Dashboard, Public Home, Logout) and `templates/admin_portal/dashboard.html` (Students, Teachers, Active batches cards).
-  - Added tests in `eduapp/tests/test_admin_portal.py`.
-  - All 23 tests pass (`manage.py test`) and CSS rebuilt.
+  - Added `admin_required` to `eduapp/views/decorators.py`, updated `eduapp/views/auth.py`, mounted `/manage/` (`manage` namespace), created `templates/layouts/admin.html` and `templates/admin_portal/dashboard.html`, added tests in `eduapp/tests/test_admin_portal.py`.
+- **Step 3: Courses**
+  - Added `courses_list`, `course_update_fee`, `course_toggle_published`, and `course_update` in `eduapp/views/admin_portal.py` and routes in `eduapp/urls/admin_portal.py`.
+  - Created `templates/admin_portal/courses.html` with inline fee editing (Enter or Save, whole numbers >= 0 only, restores old value on error, shows "Saved"), instant published toggle, and modal editing for seats & linked batches.
+  - Added `Courses` link to `templates/layouts/admin.html` sidebar.
+  - Added `AdminCoursesTests` in `eduapp/tests/test_admin_portal.py`.
+  - All 27 tests pass (`manage.py test`) and CSS rebuilt.
 
 ## Next Step
-- **Step 3: Courses** (list and inline fee edit, plus published toggle, seats, and linked batches per Section 5).
+- **Step 4: Teachers** (list, add teacher, batch toggle chips with Undo).
 
 ## Important Decisions
 - `BlogPostViewSet` and `BlogCommentViewSet` filter drafts out in `get_queryset()` so non-owners receive `404` on hidden drafts rather than leaking existence.
 - Superusers without a `Teacher` profile can edit/delete any post or comment, but cannot create `BlogPost` records via the API because `BlogPost.author` requires a `Teacher` instance.
 - `dashboard()` checks `request.user.is_superuser` before `is_teacher` so superusers always land on `/manage/`, while `/admin/` remains untouched.
 - Sidebar and dashboard cards only link to built pages so every commit leaves the app usable without dead links.
+- Course fee and seats are validated server-side with `^\d+$` (whole numbers >= 0) as well as client-side; AJAX endpoints return `old_price` on error so the UI restores the previous fee cleanly.

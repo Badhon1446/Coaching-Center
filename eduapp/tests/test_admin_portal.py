@@ -113,3 +113,138 @@ class AdminPortalBaseTests(TestCase):
     def test_django_default_admin_still_works(self):
         resp = self.client.get('/admin/login/')
         self.assertEqual(resp.status_code, 200)
+
+
+class AdminCoursesTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.student = AuthUser.objects.create_user(
+            email='student@example.com',
+            password=PASSWORD,
+            name='Student One',
+        )
+        self.batch_a = Batch.objects.create(
+            name='Morning Batch',
+            start_date=timezone.now(),
+            seat=25,
+            is_active=True,
+        )
+        self.batch_b = Batch.objects.create(
+            name='Evening Batch',
+            start_date=timezone.now(),
+            seat=30,
+            is_active=True,
+        )
+        self.course = Course.objects.create(
+            name='Higher Math',
+            seats=25,
+            short_description='HSC Math',
+            price=1500,
+            is_published=True,
+        )
+        self.course.batch.add(self.batch_a)
+
+    def test_non_superuser_blocked_from_courses_and_mutations(self):
+        self.client.force_login(self.student)
+        self.assertRedirects(
+            self.client.get(reverse('manage:courses')),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        resp = self.client.post(reverse('manage:course_fee', args=[self.course.id]), {'price': '999'})
+        self.assertRedirects(resp, reverse('dashboard'), fetch_redirect_response=False)
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.price, 1500)
+
+    def test_courses_list_and_inline_fee_edit(self):
+        self.client.force_login(self.superuser)
+        resp = self.client.get(reverse('manage:courses'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Higher Math')
+        self.assertContains(resp, 'Morning Batch')
+
+        # Valid whole number >= 0 (including 0)
+        ajax_headers = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        resp = self.client.post(
+            reverse('manage:course_fee', args=[self.course.id]),
+            {'price': '2200'},
+            **ajax_headers,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.assertJSONEqual(
+            resp.content,
+            {'ok': True, 'price': 2200, 'formatted_price': '৳2,200', 'message': 'Saved'},
+        )
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.price, 2200)
+
+        resp_zero = self.client.post(
+            reverse('manage:course_fee', args=[self.course.id]),
+            {'price': '0'},
+            **ajax_headers,
+        )
+        self.assertEqual(resp_zero.status_code, 200)
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.price, 0)
+
+    def test_invalid_fee_rejected_and_old_value_preserved(self):
+        self.client.force_login(self.superuser)
+        ajax_headers = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+
+        for bad in ['-100', '12.5', 'abc', '', '  ']:
+            resp = self.client.post(
+                reverse('manage:course_fee', args=[self.course.id]),
+                {'price': bad},
+                **ajax_headers,
+            )
+            self.assertEqual(resp.status_code, 400, f'Expected 400 for price={bad!r}')
+            data = resp.json()
+            self.assertFalse(data['ok'])
+            self.assertEqual(data['old_price'], 1500)
+            self.course.refresh_from_db()
+            self.assertEqual(self.course.price, 1500)
+
+        # GET not allowed on mutation endpoint
+        self.assertEqual(
+            self.client.get(reverse('manage:course_fee', args=[self.course.id])).status_code,
+            405,
+        )
+
+    def test_toggle_published_and_update_seats_and_batches(self):
+        self.client.force_login(self.superuser)
+        ajax_headers = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+
+        resp = self.client.post(
+            reverse('manage:course_toggle_published', args=[self.course.id]),
+            **ajax_headers,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.course.refresh_from_db()
+        self.assertFalse(self.course.is_published)
+
+        # Update seats, published, and linked batches
+        resp = self.client.post(
+            reverse('manage:course_update', args=[self.course.id]),
+            {
+                'seats': '40',
+                'is_published': 'on',
+                'batches': [str(self.batch_b.id)],
+            },
+        )
+        self.assertRedirects(resp, reverse('manage:courses'))
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.seats, 40)
+        self.assertTrue(self.course.is_published)
+        self.assertEqual(list(self.course.batch.values_list('id', flat=True)), [self.batch_b.id])
+
+        # Reject invalid negative seats
+        self.client.post(
+            reverse('manage:course_update', args=[self.course.id]),
+            {'seats': '-5', 'batches': []},
+        )
+        self.course.refresh_from_db()
+        self.assertEqual(self.course.seats, 40)
