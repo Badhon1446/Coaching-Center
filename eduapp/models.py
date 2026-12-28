@@ -83,7 +83,8 @@ class Batch(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
 
     def student_count(self):
-        return self.students.count()
+        from eduapp.services.billing import get_batch_enrolled_count
+        return get_batch_enrolled_count(self)
 
     def available_seat(self):
         return self.seat - self.student_count()

@@ -6,6 +6,8 @@ app_name = 'manage'
 
 urlpatterns = [
     path('', admin_portal.admin_dashboard, name='dashboard'),
+    path('batches/', admin_portal.batches_list, name='batches'),
+    path('batches/<int:batch_id>/', admin_portal.batch_detail, name='batch_detail'),
     path('teachers/', admin_portal.teachers_list, name='teachers'),
     path('teachers/add/', admin_portal.teacher_add, name='teacher_add'),
     path('teachers/<int:teacher_id>/toggle-batch/<int:batch_id>/', admin_portal.teacher_toggle_batch, name='teacher_toggle_batch'),

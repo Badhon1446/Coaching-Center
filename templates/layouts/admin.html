@@ -32,6 +32,13 @@
         <span>Dashboard</span>
       </a>
 
+      <a href="{% url 'manage:batches' %}"
+         class="flex min-h-[40px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+         {% if current == 'batches' or current == 'batch_detail' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+        <i class="fa-solid fa-layer-group w-5 text-center"></i>
+        <span>Batches</span>
+      </a>
+
       <a href="{% url 'manage:teachers' %}"
          class="flex min-h-[40px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
          {% if current == 'teachers' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
@@ -68,7 +75,7 @@
         <button type="button" onclick="toggleAdminSidebar(true)" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 lg:hidden" aria-label="Open sidebar">
           <i class="fa-solid fa-bars"></i>
         </button>
-        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}{% if current == 'dashboard' %}Dashboard{% elif current == 'teachers' %}Teachers{% elif current == 'courses' %}Courses{% else %}Admin Portal{% endif %}{% endblock %}</h1>
+        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}{% if current == 'dashboard' %}Dashboard{% elif current == 'batches' or current == 'batch_detail' %}Batches{% elif current == 'teachers' %}Teachers{% elif current == 'courses' %}Courses{% else %}Admin Portal{% endif %}{% endblock %}</h1>
       </div>
 
       <a href="{% url 'manage:dashboard' %}" class="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-600">

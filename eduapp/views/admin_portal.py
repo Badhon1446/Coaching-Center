@@ -11,6 +11,11 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
 from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Task, Teacher
+from eduapp.services.billing import (
+    compute_seat_info,
+    get_batch_summaries,
+    total_approved_students_count,
+)
 from eduapp.views.decorators import admin_required
 
 
@@ -30,11 +35,7 @@ def _is_ajax(request):
 
 @admin_required
 def admin_dashboard(request):
-    total_students = (
-        AuthUser.objects.filter(enrollments__status=Enrollment.Status.APPROVED)
-        .distinct()
-        .count()
-    )
+    total_students = total_approved_students_count()
     total_teachers = Teacher.objects.count()
     active_batches = Batch.objects.filter(is_active=True).count()
 
@@ -42,6 +43,51 @@ def admin_dashboard(request):
         'total_students': total_students,
         'total_teachers': total_teachers,
         'active_batches': active_batches,
+    })
+
+
+@admin_required
+def batches_list(request):
+    batch_rows = get_batch_summaries()
+    full_count = sum(1 for row in batch_rows if row['is_full'])
+    nearly_full_count = sum(1 for row in batch_rows if row['is_nearly_full'])
+
+    return render(request, 'admin_portal/batches.html', {
+        'batch_rows': batch_rows,
+        'full_count': full_count,
+        'nearly_full_count': nearly_full_count,
+    })
+
+
+@admin_required
+def batch_detail(request, batch_id):
+    batch = get_object_or_404(
+        Batch.objects.prefetch_related('course_set', 'assign_teacher__user'),
+        id=batch_id,
+    )
+    approved_enrollments = (
+        Enrollment.objects.filter(batch=batch, status=Enrollment.Status.APPROVED)
+        .select_related('student', 'course')
+        .order_by('student__name', 'course__name', 'id')
+    )
+
+    students_map = {}
+    for enrollment in approved_enrollments:
+        entry = students_map.setdefault(enrollment.student_id, {
+            'student': enrollment.student,
+            'courses': [],
+        })
+        entry['courses'].append(enrollment.course)
+
+    student_rows = list(students_map.values())
+    seat_info = compute_seat_info(batch.seat, len(student_rows))
+
+    return render(request, 'admin_portal/batch_detail.html', {
+        'batch': batch,
+        'courses': list(batch.course_set.all()),
+        'teachers': list(batch.assign_teacher.all()),
+        'student_rows': student_rows,
+        'seat_info': seat_info,
     })
 
 

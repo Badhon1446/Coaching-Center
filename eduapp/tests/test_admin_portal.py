@@ -3,6 +3,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Subject, Task, Teacher
+from eduapp.services.billing import compute_seat_info, get_batch_summaries, total_approved_students_count
 
 PASSWORD = 'StrongPassword123!'
 
@@ -395,3 +396,126 @@ class AdminTeachersTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.json()['assigned'])
         self.assertFalse(self.batch_b.assign_teacher.filter(id=self.teacher.id).exists())
+
+
+class AdminBatchesAndSeatLogicTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.teacher_user = AuthUser.objects.create_user(
+            email='teacher@example.com',
+            password=PASSWORD,
+            name='Teacher One',
+        )
+        self.teacher = Teacher.objects.create(user=self.teacher_user, designation='Lecturer')
+
+        self.batch_open = Batch.objects.create(
+            name='Open Batch', start_date=timezone.now(), seat=30, is_active=True,
+        )
+        self.batch_nearly = Batch.objects.create(
+            name='Nearly Full Batch', start_date=timezone.now(), seat=10, is_active=True,
+        )
+        self.batch_full = Batch.objects.create(
+            name='Full Batch', start_date=timezone.now(), seat=2, is_active=True,
+        )
+        self.batch_full.assign_teacher.add(self.teacher)
+
+        self.course_a = Course.objects.create(
+            name='Math 101', seats=30, short_description='Math', price=1500,
+        )
+        self.course_b = Course.objects.create(
+            name='Physics 101', seats=30, short_description='Physics', price=1800,
+        )
+        self.course_a.batch.add(self.batch_full, self.batch_nearly, self.batch_open)
+        self.course_b.batch.add(self.batch_full)
+
+        # Two distinct approved students in batch_full (s1 enrolled in two courses -> counts as 1!)
+        self.s1 = AuthUser.objects.create_user(
+            email='s1@example.com', password=PASSWORD, name='Student One', phone='01710000001',
+        )
+        self.s2 = AuthUser.objects.create_user(
+            email='s2@example.com', password=PASSWORD, name='Student Two', phone='01710000002',
+        )
+        # Pending student & AuthUser.batch legacy field set -> must NOT count!
+        self.s_pending = AuthUser.objects.create_user(
+            email='pending@example.com', password=PASSWORD, name='Pending Stu', batch=self.batch_open,
+        )
+
+        Enrollment.objects.create(student=self.s1, course=self.course_a, batch=self.batch_full, status=Enrollment.Status.APPROVED)
+        Enrollment.objects.create(student=self.s1, course=self.course_b, batch=self.batch_full, status=Enrollment.Status.APPROVED)
+        Enrollment.objects.create(student=self.s2, course=self.course_a, batch=self.batch_full, status=Enrollment.Status.APPROVED)
+        Enrollment.objects.create(student=self.s_pending, course=self.course_a, batch=self.batch_open, status=Enrollment.Status.PENDING)
+
+        # Fill 9 of 10 seats in batch_nearly (1 free <= 10% of 10 -> nearly full)
+        for idx in range(9):
+            stu = AuthUser.objects.create_user(
+                email=f'n{idx}@example.com', password=PASSWORD, name=f'Nearly {idx}',
+            )
+            Enrollment.objects.create(student=stu, course=self.course_a, batch=self.batch_nearly, status=Enrollment.Status.APPROVED)
+
+    def test_seat_math_and_batch_student_count_rule(self):
+        # s1 (2 courses) + s2 = 2 distinct students in batch_full
+        self.assertEqual(self.batch_full.student_count(), 2)
+        self.assertEqual(self.batch_full.available_seat(), 0)
+        # s_pending has AuthUser.batch=batch_open and pending enrollment -> 0 approved!
+        self.assertEqual(self.batch_open.student_count(), 0)
+        self.assertEqual(self.batch_open.available_seat(), 30)
+        # Total approved students = s1, s2, + 9 in nearly = 11
+        self.assertEqual(total_approved_students_count(), 11)
+
+        full_info = compute_seat_info(2, 2)
+        self.assertTrue(full_info['is_full'])
+        self.assertFalse(full_info['is_nearly_full'])
+
+        # 10 seats, 9 filled -> 1 free <= 10% (1) -> nearly full
+        nearly_info = compute_seat_info(10, 9)
+        self.assertFalse(nearly_info['is_full'])
+        self.assertTrue(nearly_info['is_nearly_full'])
+
+        # Small batch: 5 seats, 4 filled -> 1 free <= max(1, 0) = 1 -> nearly full
+        small_nearly = compute_seat_info(5, 4)
+        self.assertTrue(small_nearly['is_nearly_full'])
+        small_ok = compute_seat_info(5, 3)
+        self.assertFalse(small_ok['is_nearly_full'])
+
+    def test_batches_page_and_batch_detail_student_list(self):
+        self.client.force_login(self.superuser)
+        resp = self.client.get(reverse('manage:batches'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Full Batch')
+        self.assertContains(resp, 'Nearly Full Batch')
+        self.assertContains(resp, 'Teacher One')
+        self.assertContains(resp, 'Full')
+        self.assertContains(resp, 'Nearly full')
+
+        # Shared summary matches Batch.student_count()
+        summary_map = {row['batch'].id: row for row in get_batch_summaries()}
+        self.assertEqual(summary_map[self.batch_full.id]['enrolled'], 2)
+        self.assertEqual(summary_map[self.batch_full.id]['free'], 0)
+
+        # Detail page shows distinct students in that batch, ignores pending
+        detail = self.client.get(reverse('manage:batch_detail', args=[self.batch_full.id]))
+        self.assertEqual(detail.status_code, 200)
+        self.assertContains(detail, 'Student One')
+        self.assertContains(detail, '01710000001')
+        self.assertContains(detail, 'Student Two')
+        self.assertEqual(len(detail.context['student_rows']), 2)
+
+        open_detail = self.client.get(reverse('manage:batch_detail', args=[self.batch_open.id]))
+        self.assertNotContains(open_detail, 'Pending Stu')
+
+    def test_non_superuser_blocked_from_batches(self):
+        self.client.force_login(self.s1)
+        self.assertRedirects(
+            self.client.get(reverse('manage:batches')),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        self.assertRedirects(
+            self.client.get(reverse('manage:batch_detail', args=[self.batch_full.id])),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
