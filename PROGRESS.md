@@ -14,16 +14,16 @@ Branch: `feature/admin-portal`
 - **Step 5: Batches**
   - Created `eduapp/services/billing.py`, updated `Batch.student_count()`, added `batches_list`, `batch_detail`, and batch templates; added `AdminBatchesAndSeatLogicTests`.
 - **Step 6: Enrollments**
-  - Added `Enrollment.approved_at` in `eduapp/models.py` and migration `eduapp/migrations/0014_enrollment_approved_at.py` with `RunPython` backfill from `created_at` for existing approved rows.
-  - Updated `eduapp/admin.py` (`EnrollmentAdmin`) so Django Admin approvals also populate `approved_at`.
-  - Added `get_batch_free_seats_map`, `approve_enrollment`, and `reject_enrollment` in `eduapp/services/billing.py` (using `transaction.atomic()` + `select_for_update()` seat check, setting `status`, `batch`, `approved_at`, and `student.batch`).
-  - Added `enrollments_list`, `enrollment_approve`, and `enrollment_reject` in `eduapp/views/admin_portal.py` and routes in `eduapp/urls/admin_portal.py`.
-  - Added `eduapp/templatetags/admin_tags.py` (`get_pending_enrollments_count`) and wired the sidebar pending badge in `templates/layouts/admin.html`, the **Pending enrollments** card in `templates/admin_portal/dashboard.html`, and `templates/admin_portal/enrollments.html` (Pending/Approved/Rejected tabs, course-scoped batch dropdown with first free batch preselected).
-  - Added `AdminEnrollmentsTests` in `eduapp/tests/test_admin_portal.py`.
-  - All 38 tests pass (`manage.py test`) and CSS rebuilt.
+  - Added `Enrollment.approved_at` with backfill migration `0014_enrollment_approved_at.py`, updated `eduapp/admin.py`, added transactional approve/reject in `billing.py`, added `enrollments_list`, `enrollment_approve`, `enrollment_reject`, sidebar badge (`admin_tags.py`), dashboard card, and `AdminEnrollmentsTests`.
+- **Step 7: Students**
+  - Added `students_list`, `student_edit`, and `student_toggle_active` in `eduapp/views/admin_portal.py` and routes in `eduapp/urls/admin_portal.py`.
+  - Created `templates/admin_portal/students.html` with search (`name`, `email`, `phone`), approved-batch filter (never `AuthUser.batch`), edit modal (`name`, `phone`, `address`), activate/deactivate POST action (no delete), and pagination.
+  - Added **Students** link to `templates/layouts/admin.html` and linked the **Students** card in `templates/admin_portal/dashboard.html`.
+  - Added `AdminStudentsTests` in `eduapp/tests/test_admin_portal.py`.
+  - All 41 tests pass (`manage.py test`) and CSS rebuilt.
 
 ## Next Step
-- **Step 7: Students** (search, filter, edit, activate/deactivate).
+- **Step 8: Charts** (seats per batch and admissions per month).
 
 ## Important Decisions
 - `BlogPostViewSet` and `BlogCommentViewSet` filter drafts out in `get_queryset()` so non-owners receive `404` on hidden drafts rather than leaking existence.
@@ -33,5 +33,6 @@ Branch: `feature/admin-portal`
 - Course fee and seats are validated server-side with `^\d+$` (whole numbers >= 0); AJAX endpoints return `old_price` on error.
 - `teacher_toggle_batch` checks `BatchSubject` and `Task` dependencies on the server and returns HTTP `409` (`needs_confirm: true`) unless `confirmed=1` is passed; supports explicit `action` (`assign`/`remove`) so Undo is idempotent.
 - Seat availability uses `free = seat - count`, `is_full = free <= 0`, and `is_nearly_full = (not is_full) and (free <= max(1, seat // 10))`.
-- Enrollment approval locks both the `Enrollment` and `Batch` rows inside `transaction.atomic()`, verifies the batch belongs to the course and `free_seats > 0`, sets `approved_at`, and updates `student.batch` for teacher portal compatibility.
+- Enrollment approval locks both `Enrollment` and `Batch` inside `transaction.atomic()`, checks linked course + free seats, sets `approved_at`, and updates `student.batch`.
+- Students page lists non-teacher/non-superuser `AuthUser` records, filters batches strictly by approved `Enrollment` rows, and only allows editing contact details or toggling `is_active` (never deletes).
 - Due columns in Batches are deferred to Step 12 ("Money everywhere") once Invoice/Payment models exist in Step 9.

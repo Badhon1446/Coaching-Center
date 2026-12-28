@@ -648,3 +648,115 @@ class AdminEnrollmentsTests(TestCase):
 
         rejected_page = self.client.get(reverse('manage:enrollments') + '?tab=rejected')
         self.assertContains(rejected_page, 'Applicant One')
+
+
+class AdminStudentsTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.teacher_user = AuthUser.objects.create_user(
+            email='teacher@example.com',
+            password=PASSWORD,
+            name='Teacher One',
+        )
+        Teacher.objects.create(user=self.teacher_user, designation='Lecturer')
+
+        self.batch_a = Batch.objects.create(
+            name='Batch Alpha', start_date=timezone.now(), seat=20, is_active=True,
+        )
+        self.batch_b = Batch.objects.create(
+            name='Batch Beta', start_date=timezone.now(), seat=20, is_active=True,
+        )
+        self.course = Course.objects.create(
+            name='Chemistry', seats=20, short_description='Chem', price=1600,
+        )
+        self.course.batch.add(self.batch_a, self.batch_b)
+
+        self.stu_a = AuthUser.objects.create_user(
+            email='rahat@example.com', password=PASSWORD, name='Rahat Karim', phone='01711111111', address='Dhaka',
+        )
+        self.stu_b = AuthUser.objects.create_user(
+            email='nadia@example.com', password=PASSWORD, name='Nadia Islam', phone='01822222222',
+            batch=self.batch_a,  # Legacy field only; pending enrollment -> must NOT match batch_a filter!
+        )
+        Enrollment.objects.create(
+            student=self.stu_a,
+            course=self.course,
+            batch=self.batch_a,
+            status=Enrollment.Status.APPROVED,
+            approved_at=timezone.now(),
+        )
+        Enrollment.objects.create(
+            student=self.stu_b,
+            course=self.course,
+            batch=self.batch_a,
+            status=Enrollment.Status.PENDING,
+        )
+
+    def test_students_search_and_approved_batch_filter(self):
+        self.client.force_login(self.superuser)
+
+        resp = self.client.get(reverse('manage:students'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Rahat Karim')
+        self.assertContains(resp, 'Nadia Islam')
+        self.assertNotContains(resp, 'Teacher One')
+
+        # Search by phone
+        resp_q = self.client.get(reverse('manage:students') + '?q=01822222222')
+        self.assertContains(resp_q, 'Nadia Islam')
+        self.assertNotContains(resp_q, 'Rahat Karim')
+
+        # Batch filter matches approved enrollments only, not AuthUser.batch
+        resp_batch = self.client.get(reverse('manage:students') + f'?batch={self.batch_a.id}')
+        self.assertContains(resp_batch, 'Rahat Karim')
+        self.assertNotContains(resp_batch, 'Nadia Islam')
+
+    def test_edit_and_toggle_active_and_validation(self):
+        self.client.force_login(self.superuser)
+
+        # Invalid empty name or >11 phone rejected
+        self.client.post(reverse('manage:student_edit', args=[self.stu_a.id]), {
+            'name': '', 'phone': '01711111111', 'address': 'Sylhet',
+        })
+        self.stu_a.refresh_from_db()
+        self.assertEqual(self.stu_a.name, 'Rahat Karim')
+
+        self.client.post(reverse('manage:student_edit', args=[self.stu_a.id]), {
+            'name': 'Rahat Updated', 'phone': '01711111111222', 'address': 'Sylhet',
+        })
+        self.stu_a.refresh_from_db()
+        self.assertEqual(self.stu_a.name, 'Rahat Karim')
+
+        # Valid edit
+        resp = self.client.post(reverse('manage:student_edit', args=[self.stu_a.id]), {
+            'name': 'Rahat Updated', 'phone': '01799990000', 'address': 'Chattogram',
+        })
+        self.assertRedirects(resp, reverse('manage:students'))
+        self.stu_a.refresh_from_db()
+        self.assertEqual(self.stu_a.name, 'Rahat Updated')
+        self.assertEqual(self.stu_a.phone, '01799990000')
+        self.assertEqual(self.stu_a.address, 'Chattogram')
+
+        # Toggle active -> inactive -> active
+        self.client.post(reverse('manage:student_toggle_active', args=[self.stu_a.id]))
+        self.stu_a.refresh_from_db()
+        self.assertFalse(self.stu_a.is_active)
+
+        self.client.post(reverse('manage:student_toggle_active', args=[self.stu_a.id]))
+        self.stu_a.refresh_from_db()
+        self.assertTrue(self.stu_a.is_active)
+
+    def test_non_superuser_blocked_from_students(self):
+        self.client.force_login(self.stu_a)
+        self.assertRedirects(
+            self.client.get(reverse('manage:students')),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        self.client.post(reverse('manage:student_toggle_active', args=[self.stu_b.id]))
+        self.stu_b.refresh_from_db()
+        self.assertTrue(self.stu_b.is_active)

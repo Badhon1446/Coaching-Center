@@ -1,11 +1,13 @@
 import json
 import re
+from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.core.exceptions import ValidationError
+from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Count
+from django.db.models import Count, Prefetch, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
@@ -179,6 +181,109 @@ def enrollment_reject(request, enrollment_id):
     else:
         messages.error(request, msg)
     return redirect('manage:enrollments')
+
+
+@admin_required
+def students_list(request):
+    search_query = (request.GET.get('q') or '').strip()
+    batch_raw = (request.GET.get('batch') or '').strip()
+    batch_id = int(batch_raw) if batch_raw.isdigit() else None
+
+    approved_enrollments_qs = (
+        Enrollment.objects.filter(status=Enrollment.Status.APPROVED)
+        .select_related('batch', 'course')
+        .order_by('batch__name', 'course__name')
+    )
+
+    students = (
+        AuthUser.objects.filter(teacher__isnull=True, is_superuser=False)
+        .prefetch_related(
+            Prefetch('enrollments', queryset=approved_enrollments_qs, to_attr='approved_enrollments')
+        )
+        .order_by('name', 'id')
+    )
+
+    if search_query:
+        students = students.filter(
+            Q(name__icontains=search_query)
+            | Q(email__icontains=search_query)
+            | Q(phone__icontains=search_query)
+        )
+
+    if batch_id is not None:
+        students = students.filter(
+            enrollments__status=Enrollment.Status.APPROVED,
+            enrollments__batch_id=batch_id,
+        ).distinct()
+
+    paginator = Paginator(students, 25)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    student_rows = []
+    for student in page_obj:
+        seen_batches = {}
+        for enr in student.approved_enrollments:
+            if enr.batch and enr.batch_id not in seen_batches:
+                seen_batches[enr.batch_id] = enr.batch
+        student_rows.append({
+            'student': student,
+            'batches': list(seen_batches.values()),
+            'enrolled_count': len(student.approved_enrollments),
+        })
+
+    params = {}
+    if search_query:
+        params['q'] = search_query
+    if batch_id is not None:
+        params['batch'] = str(batch_id)
+
+    batches = Batch.objects.order_by('name', 'id')
+
+    return render(request, 'admin_portal/students.html', {
+        'student_rows': student_rows,
+        'page_obj': page_obj,
+        'batches': batches,
+        'search_query': search_query,
+        'selected_batch_id': batch_id,
+        'query_params': urlencode(params),
+    })
+
+
+@admin_required
+@require_POST
+def student_edit(request, user_id):
+    student = get_object_or_404(AuthUser, id=user_id, teacher__isnull=True, is_superuser=False)
+    name = (request.POST.get('name') or '').strip()
+    phone = (request.POST.get('phone') or '').strip()
+    address = (request.POST.get('address') or '').strip()
+
+    if not name:
+        messages.error(request, 'Student name is required.')
+        return redirect('manage:students')
+    if len(name) > 250:
+        messages.error(request, 'Student name is too long (max 250 characters).')
+        return redirect('manage:students')
+    if len(phone) > 11:
+        messages.error(request, 'Phone number must be at most 11 characters.')
+        return redirect('manage:students')
+
+    student.name = name
+    student.phone = phone
+    student.address = address
+    student.save(update_fields=['name', 'phone', 'address'])
+    messages.success(request, f'Updated {student.name}.')
+    return redirect('manage:students')
+
+
+@admin_required
+@require_POST
+def student_toggle_active(request, user_id):
+    student = get_object_or_404(AuthUser, id=user_id, teacher__isnull=True, is_superuser=False)
+    student.is_active = not student.is_active
+    student.save(update_fields=['is_active'])
+    state = 'activated' if student.is_active else 'deactivated'
+    messages.success(request, f'{student.name} has been {state}.')
+    return redirect('manage:students')
 
 
 @admin_required

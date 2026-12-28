@@ -1,0 +1,178 @@
+{% extends 'layouts/admin.html' %}
+
+{% block page_title %}Students{% endblock %}
+
+{% block admin_content %}
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h2 class="text-2xl font-bold text-slate-900">Students</h2>
+      <p class="mt-1 text-sm text-slate-500">Search students, filter by approved batch, edit contact details, or activate/deactivate accounts.</p>
+    </div>
+    <div class="text-sm font-medium text-slate-500">
+      Showing <span class="font-bold text-slate-800">{{ page_obj.paginator.count }}</span> student{{ page_obj.paginator.count|pluralize }}
+    </div>
+  </div>
+
+  <form method="get" action="{% url 'manage:students' %}" class="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+      <div class="sm:col-span-5">
+        <label for="id_student_q" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Search</label>
+        <input
+          id="id_student_q"
+          type="text"
+          name="q"
+          value="{{ search_query }}"
+          placeholder="Name, email, or phone..."
+          class="sd-input min-h-[40px]"
+        />
+      </div>
+
+      <div class="sm:col-span-4">
+        <label for="id_student_batch" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Batch</label>
+        <select id="id_student_batch" name="batch" class="sd-input min-h-[40px]">
+          <option value="">All batches</option>
+          {% for batch in batches %}
+            <option value="{{ batch.id }}" {% if selected_batch_id == batch.id %}selected{% endif %}>{{ batch.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 sm:col-span-3 sm:justify-end">
+        <button type="submit" class="sd-btn-primary min-h-[40px]">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <span>Filter</span>
+        </button>
+        {% if search_query or selected_batch_id %}
+          <a href="{% url 'manage:students' %}" class="sd-btn-secondary min-h-[40px]">Reset</a>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+
+  {% if student_rows %}
+    <div class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+          <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="px-5 py-3.5">Student</th>
+              <th class="px-5 py-3.5">Phone</th>
+              <th class="px-5 py-3.5">Address</th>
+              <th class="px-5 py-3.5">Approved Batches</th>
+              <th class="px-5 py-3.5">Account</th>
+              <th class="px-5 py-3.5 text-right">Actions</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 bg-white">
+            {% for row in student_rows %}
+              <tr class="hover:bg-slate-50/70">
+                <td class="px-5 py-4 align-top">
+                  <div class="font-semibold text-slate-900">{{ row.student.name }}</div>
+                  <div class="text-xs text-slate-400">{{ row.student.email }}</div>
+                </td>
+                <td class="px-5 py-4 align-top text-slate-700 whitespace-nowrap">
+                  {{ row.student.phone|default:'—' }}
+                </td>
+                <td class="px-5 py-4 align-top text-slate-600 max-w-xs">
+                  {{ row.student.address|default:'—' }}
+                </td>
+                <td class="px-5 py-4 align-top">
+                  <div class="flex flex-wrap gap-1.5">
+                    {% for batch in row.batches %}
+                      {% include 'components/badge.html' with label=batch.name variant='emerald' %}
+                    {% empty %}
+                      <span class="text-xs text-slate-400">Not enrolled</span>
+                    {% endfor %}
+                  </div>
+                </td>
+                <td class="px-5 py-4 align-top whitespace-nowrap">
+                  {% if row.student.is_active %}
+                    {% include 'components/badge.html' with label='Active' variant='emerald' %}
+                  {% else %}
+                    {% include 'components/badge.html' with label='Inactive' variant='red' %}
+                  {% endif %}
+                </td>
+                <td class="px-5 py-4 align-top text-right whitespace-nowrap">
+                  <div class="inline-flex items-center gap-2">
+                    <button
+                      type="button"
+                      onclick="StudentEditUI.open(this)"
+                      data-edit-url="{% url 'manage:student_edit' row.student.id %}"
+                      data-student-name="{{ row.student.name }}"
+                      data-student-phone="{{ row.student.phone }}"
+                      data-student-address="{{ row.student.address|default:'' }}"
+                      class="sd-btn-secondary min-h-[40px] px-3.5 py-2 text-xs"
+                    >
+                      <i class="fa-solid fa-pen-to-square"></i>
+                      <span>Edit</span>
+                    </button>
+
+                    <form method="post" action="{% url 'manage:student_toggle_active' row.student.id %}">
+                      {% csrf_token %}
+                      {% if row.student.is_active %}
+                        <button type="submit" class="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100">
+                          <i class="fa-solid fa-user-slash"></i>
+                          <span>Deactivate</span>
+                        </button>
+                      {% else %}
+                        <button type="submit" class="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100">
+                          <i class="fa-solid fa-user-check"></i>
+                          <span>Activate</span>
+                        </button>
+                      {% endif %}
+                    </form>
+                  </div>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% include 'components/pagination.html' with page_obj=page_obj query_params=query_params %}
+  {% else %}
+    {% include 'components/empty_state.html' with icon='fa-solid fa-user-graduate' title='No students match your filter' description='Try clearing your search or selecting All batches.' %}
+  {% endif %}
+
+  <template id="student-edit-tpl">
+    <form method="post" action="" class="space-y-4">
+      {% csrf_token %}
+      <div>
+        <label for="id_edit_student_name" class="mb-1.5 block text-sm font-semibold text-slate-700">Name</label>
+        <input id="id_edit_student_name" type="text" name="name" maxlength="250" required class="sd-input min-h-[40px]" />
+      </div>
+      <div>
+        <label for="id_edit_student_phone" class="mb-1.5 block text-sm font-semibold text-slate-700">Phone</label>
+        <input id="id_edit_student_phone" type="text" name="phone" maxlength="11" placeholder="017XXXXXXXX" class="sd-input min-h-[40px]" />
+      </div>
+      <div>
+        <label for="id_edit_student_address" class="mb-1.5 block text-sm font-semibold text-slate-700">Address</label>
+        <textarea id="id_edit_student_address" name="address" rows="3" class="sd-input"></textarea>
+      </div>
+      <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+        <button type="button" onclick="AppModal.close()" class="sd-btn-secondary min-h-[40px]">Cancel</button>
+        <button type="submit" class="sd-btn-primary min-h-[40px]">Save Changes</button>
+      </div>
+    </form>
+  </template>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  window.StudentEditUI = {
+    open: function (btn) {
+      AppModal.open({
+        title: 'Edit ' + btn.dataset.studentName,
+        subtitle: 'Update student name, phone, and address.',
+        templateId: 'student-edit-tpl',
+      });
+      const body = document.getElementById('shared-modal-body');
+      body.querySelector('form').action = btn.dataset.editUrl;
+      body.querySelector('input[name="name"]').value = btn.dataset.studentName || '';
+      body.querySelector('input[name="phone"]').value = btn.dataset.studentPhone || '';
+      body.querySelector('textarea[name="address"]').value = btn.dataset.studentAddress || '';
+    },
+  };
+</script>
+{% endblock %}

@@ -3,6 +3,7 @@
 {% block page_title %}Admin Dashboard{% endblock %}
 
 {% block admin_content %}
+  {% url 'manage:students' as students_url %}
   {% url 'manage:teachers' as teachers_url %}
   {% url 'manage:batches' as batches_url %}
   {% url 'manage:enrollments' as enrollments_url %}
@@ -13,7 +14,7 @@
   </div>
 
   <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-    {% include 'components/card.html' with title='Students' value=total_students subtitle='Approved enrollments' icon='fa-solid fa-user-graduate' tone='emerald' %}
+    {% include 'components/card.html' with title='Students' value=total_students subtitle='Approved enrollments' icon='fa-solid fa-user-graduate' tone='emerald' href=students_url %}
     {% include 'components/card.html' with title='Teachers' value=total_teachers subtitle='Teaching staff' icon='fa-solid fa-chalkboard-user' tone='slate' href=teachers_url %}
     {% include 'components/card.html' with title='Active batches' value=active_batches subtitle='Currently running' icon='fa-solid fa-layer-group' tone='emerald' href=batches_url %}
     {% include 'components/card.html' with title='Pending enrollments' value=pending_enrollments subtitle='Awaiting review' icon='fa-solid fa-user-clock' tone='amber' href=enrollments_url %}
