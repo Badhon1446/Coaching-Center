@@ -16,14 +16,15 @@ Branch: `feature/admin-portal`
 - **Step 6: Enrollments**
   - Added `Enrollment.approved_at` with backfill migration `0014_enrollment_approved_at.py`, updated `eduapp/admin.py`, added transactional approve/reject in `billing.py`, added `enrollments_list`, `enrollment_approve`, `enrollment_reject`, sidebar badge (`admin_tags.py`), dashboard card, and `AdminEnrollmentsTests`.
 - **Step 7: Students**
-  - Added `students_list`, `student_edit`, and `student_toggle_active` in `eduapp/views/admin_portal.py` and routes in `eduapp/urls/admin_portal.py`.
-  - Created `templates/admin_portal/students.html` with search (`name`, `email`, `phone`), approved-batch filter (never `AuthUser.batch`), edit modal (`name`, `phone`, `address`), activate/deactivate POST action (no delete), and pagination.
-  - Added **Students** link to `templates/layouts/admin.html` and linked the **Students** card in `templates/admin_portal/dashboard.html`.
-  - Added `AdminStudentsTests` in `eduapp/tests/test_admin_portal.py`.
-  - All 41 tests pass (`manage.py test`) and CSS rebuilt.
+  - Added `students_list`, `student_edit`, `student_toggle_active`, and `templates/admin_portal/students.html`; added `AdminStudentsTests`.
+- **Step 8: Charts**
+  - Added `shift_month`, `current_dhaka_month`, `get_seats_chart_data`, and `get_admissions_last_12_months` in `eduapp/services/billing.py`.
+  - Updated `admin_dashboard` and `templates/admin_portal/dashboard.html` with pinned Chart.js (`4.4.7`), `json_script` payloads, **Seats per batch** (horizontal stacked bar), and **Admissions per month** (12-month line) with friendly empty states.
+  - Added `AdminDashboardChartsTests` in `eduapp/tests/test_admin_portal.py`.
+  - All 43 tests pass (`manage.py test`) and CSS rebuilt.
 
 ## Next Step
-- **Step 8: Charts** (seats per batch and admissions per month).
+- **Step 9: Invoices** (models, billing service, "Generate this month's invoices", invoice list on the Payments page).
 
 ## Important Decisions
 - `BlogPostViewSet` and `BlogCommentViewSet` filter drafts out in `get_queryset()` so non-owners receive `404` on hidden drafts rather than leaking existence.
@@ -35,4 +36,5 @@ Branch: `feature/admin-portal`
 - Seat availability uses `free = seat - count`, `is_full = free <= 0`, and `is_nearly_full = (not is_full) and (free <= max(1, seat // 10))`.
 - Enrollment approval locks both `Enrollment` and `Batch` inside `transaction.atomic()`, checks linked course + free seats, sets `approved_at`, and updates `student.batch`.
 - Students page lists non-teacher/non-superuser `AuthUser` records, filters batches strictly by approved `Enrollment` rows, and only allows editing contact details or toggling `is_active` (never deletes).
-- Due columns in Batches are deferred to Step 12 ("Money everywhere") once Invoice/Payment models exist in Step 9.
+- Monthly chart bucketing converts `approved_at` to `Asia/Dhaka` in Python from a single indexed query so it works identically on SQLite and MySQL without requiring MySQL timezone tables.
+- Money charts (income and Paid/Partial/Unpaid) and due columns are deferred to Step 12 ("Money everywhere").

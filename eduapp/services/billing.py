@@ -1,8 +1,25 @@
+import datetime
+from zoneinfo import ZoneInfo
+
 from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
 from eduapp.models import AuthUser, Batch, Enrollment
+
+DHAKA_TZ = ZoneInfo('Asia/Dhaka')
+
+
+def shift_month(month_start, delta):
+    """Shift a first-of-month date by `delta` calendar months."""
+    total = (month_start.year * 12 + (month_start.month - 1)) + delta
+    year, month_idx = divmod(total, 12)
+    return datetime.date(year, month_idx + 1, 1)
+
+
+def current_dhaka_month():
+    """Return the first day of the current month in Asia/Dhaka time."""
+    return timezone.localtime(timezone.now(), DHAKA_TZ).date().replace(day=1)
 
 
 def total_approved_students_count():
@@ -148,3 +165,45 @@ def reject_enrollment(enrollment_id):
         enrollment.status = Enrollment.Status.REJECTED
         enrollment.save(update_fields=['status'])
         return True, f'Rejected {enrollment.student.name} for {enrollment.course.name}.'
+
+
+def get_seats_chart_data():
+    """Build Chart.js payload for filled vs free seats per batch."""
+    summaries = get_batch_summaries()
+    labels = [row['batch'].name for row in summaries]
+    filled = [row['enrolled'] for row in summaries]
+    free = [max(0, row['free']) for row in summaries]
+    return {
+        'labels': labels,
+        'filled': filled,
+        'free': free,
+        'has_data': bool(labels),
+    }
+
+
+def get_admissions_last_12_months():
+    """Build Chart.js payload for monthly approved enrollments over the last 12 months."""
+    this_month = current_dhaka_month()
+    months = [shift_month(this_month, offset) for offset in range(-11, 1)]
+    start_dt = datetime.datetime(months[0].year, months[0].month, 1, tzinfo=DHAKA_TZ)
+
+    counts = {(m.year, m.month): 0 for m in months}
+    approved_dates = Enrollment.objects.filter(
+        status=Enrollment.Status.APPROVED,
+        approved_at__isnull=False,
+        approved_at__gte=start_dt,
+    ).values_list('approved_at', flat=True)
+
+    for dt in approved_dates:
+        local_dt = timezone.localtime(dt, DHAKA_TZ)
+        key = (local_dt.year, local_dt.month)
+        if key in counts:
+            counts[key] += 1
+
+    labels = [m.strftime('%b %Y') for m in months]
+    values = [counts[(m.year, m.month)] for m in months]
+    return {
+        'labels': labels,
+        'values': values,
+        'has_data': any(v > 0 for v in values),
+    }

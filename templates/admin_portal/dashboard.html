@@ -13,10 +13,127 @@
     <p class="mt-1 text-sm text-slate-500">Overview of students, teachers, active batches, and pending enrollments.</p>
   </div>
 
-  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+  <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
     {% include 'components/card.html' with title='Students' value=total_students subtitle='Approved enrollments' icon='fa-solid fa-user-graduate' tone='emerald' href=students_url %}
     {% include 'components/card.html' with title='Teachers' value=total_teachers subtitle='Teaching staff' icon='fa-solid fa-chalkboard-user' tone='slate' href=teachers_url %}
     {% include 'components/card.html' with title='Active batches' value=active_batches subtitle='Currently running' icon='fa-solid fa-layer-group' tone='emerald' href=batches_url %}
     {% include 'components/card.html' with title='Pending enrollments' value=pending_enrollments subtitle='Awaiting review' icon='fa-solid fa-user-clock' tone='amber' href=enrollments_url %}
   </div>
+
+  <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="mb-4">
+        <h3 class="text-base font-bold text-slate-900">Seats per batch</h3>
+        <p class="text-xs text-slate-500">Filled vs free seats from approved enrollments</p>
+      </div>
+      {% if seats_chart_data.has_data %}
+        <div class="relative h-72">
+          <canvas id="seats-chart" aria-label="Seats per batch chart"></canvas>
+        </div>
+      {% else %}
+        {% include 'components/empty_state.html' with icon='fa-solid fa-layer-group' title='No batches to display' description='Create a batch to see seat capacity vs filled seats.' extra_class='border-0 py-8' %}
+      {% endif %}
+    </section>
+
+    <section class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+      <div class="mb-4">
+        <h3 class="text-base font-bold text-slate-900">Admissions per month</h3>
+        <p class="text-xs text-slate-500">Approved enrollments over the last 12 months</p>
+      </div>
+      {% if admissions_chart_data.has_data %}
+        <div class="relative h-72">
+          <canvas id="admissions-chart" aria-label="Admissions per month chart"></canvas>
+        </div>
+      {% else %}
+        {% include 'components/empty_state.html' with icon='fa-solid fa-chart-line' title='No admissions recorded yet' description='Approved enrollments from the last 12 months will appear here.' extra_class='border-0 py-8' %}
+      {% endif %}
+    </section>
+  </div>
+
+  {{ seats_chart_data|json_script:"seats-chart-data" }}
+  {{ admissions_chart_data|json_script:"admissions-chart-data" }}
+{% endblock %}
+
+{% block extra_js %}
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <script>
+    (function () {
+      if (typeof Chart === 'undefined') return;
+
+      const seatsNode = document.getElementById('seats-chart-data');
+      const seatsCanvas = document.getElementById('seats-chart');
+      if (seatsNode && seatsCanvas) {
+        const seatsData = JSON.parse(seatsNode.textContent);
+        if (seatsData.has_data) {
+          new Chart(seatsCanvas, {
+            type: 'bar',
+            data: {
+              labels: seatsData.labels,
+              datasets: [
+                {
+                  label: 'Filled',
+                  data: seatsData.filled,
+                  backgroundColor: '#059669',
+                  borderRadius: 4,
+                },
+                {
+                  label: 'Free',
+                  data: seatsData.free,
+                  backgroundColor: '#cbd5e1',
+                  borderRadius: 4,
+                },
+              ],
+            },
+            options: {
+              indexAxis: 'y',
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                x: { stacked: true, beginAtZero: true, ticks: { precision: 0 } },
+                y: { stacked: true },
+              },
+              plugins: {
+                legend: { position: 'bottom' },
+              },
+            },
+          });
+        }
+      }
+
+      const admNode = document.getElementById('admissions-chart-data');
+      const admCanvas = document.getElementById('admissions-chart');
+      if (admNode && admCanvas) {
+        const admData = JSON.parse(admNode.textContent);
+        if (admData.has_data) {
+          new Chart(admCanvas, {
+            type: 'line',
+            data: {
+              labels: admData.labels,
+              datasets: [
+                {
+                  label: 'Admissions',
+                  data: admData.values,
+                  borderColor: '#059669',
+                  backgroundColor: 'rgba(5, 150, 105, 0.12)',
+                  fill: true,
+                  tension: 0.3,
+                  pointRadius: 4,
+                },
+              ],
+            },
+            options: {
+              responsive: true,
+              maintainAspectRatio: false,
+              scales: {
+                y: { beginAtZero: true, ticks: { precision: 0 } },
+              },
+              plugins: {
+                legend: { position: 'bottom' },
+              },
+            },
+          });
+        }
+      }
+    })();
+  </script>
 {% endblock %}

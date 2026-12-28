@@ -3,7 +3,15 @@ from django.urls import reverse
 from django.utils import timezone
 
 from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Subject, Task, Teacher
-from eduapp.services.billing import compute_seat_info, get_batch_summaries, total_approved_students_count
+from eduapp.services.billing import (
+    compute_seat_info,
+    current_dhaka_month,
+    get_admissions_last_12_months,
+    get_batch_summaries,
+    get_seats_chart_data,
+    shift_month,
+    total_approved_students_count,
+)
 
 PASSWORD = 'StrongPassword123!'
 
@@ -760,3 +768,86 @@ class AdminStudentsTests(TestCase):
         self.client.post(reverse('manage:student_toggle_active', args=[self.stu_b.id]))
         self.stu_b.refresh_from_db()
         self.assertTrue(self.stu_b.is_active)
+
+
+class AdminDashboardChartsTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.batch = Batch.objects.create(
+            name='Chart Batch', start_date=timezone.now(), seat=10, is_active=True,
+        )
+        self.course = Course.objects.create(
+            name='Biology', seats=10, short_description='Bio', price=1500,
+        )
+        self.course.batch.add(self.batch)
+
+    def test_empty_charts_render_empty_states(self):
+        self.batch.delete()
+        self.client.force_login(self.superuser)
+        resp = self.client.get(reverse('manage:dashboard'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.context['seats_chart_data']['has_data'])
+        self.assertFalse(resp.context['admissions_chart_data']['has_data'])
+        self.assertContains(resp, 'No batches to display')
+        self.assertContains(resp, 'No admissions recorded yet')
+        self.assertContains(resp, 'id="seats-chart-data"')
+        self.assertContains(resp, 'id="admissions-chart-data"')
+        self.assertContains(resp, 'chart.js@4.4.7')
+
+    def test_seats_and_admissions_chart_payloads(self):
+        now = timezone.now()
+        this_month = current_dhaka_month()
+        prev_month = shift_month(this_month, -1)
+        old_month = shift_month(this_month, -14)
+
+        s1 = AuthUser.objects.create_user(email='c1@example.com', password=PASSWORD, name='C1')
+        s2 = AuthUser.objects.create_user(email='c2@example.com', password=PASSWORD, name='C2')
+        s3 = AuthUser.objects.create_user(email='c3@example.com', password=PASSWORD, name='C3')
+        s_pend = AuthUser.objects.create_user(email='cp@example.com', password=PASSWORD, name='CP')
+
+        c2 = Course.objects.create(name='Physics', seats=10, short_description='Phy', price=1500)
+        c3 = Course.objects.create(name='Math', seats=10, short_description='Math', price=1500)
+
+        Enrollment.objects.create(
+            student=s1, course=self.course, batch=self.batch,
+            status=Enrollment.Status.APPROVED, approved_at=now,
+        )
+        Enrollment.objects.create(
+            student=s2, course=c2, batch=self.batch,
+            status=Enrollment.Status.APPROVED,
+            approved_at=timezone.make_aware(timezone.datetime(prev_month.year, prev_month.month, 15, 10, 0)),
+        )
+        # Older than 12 months should be excluded from admissions chart
+        Enrollment.objects.create(
+            student=s3, course=c3, batch=self.batch,
+            status=Enrollment.Status.APPROVED,
+            approved_at=timezone.make_aware(timezone.datetime(old_month.year, old_month.month, 10, 10, 0)),
+        )
+        # Pending should not count in seats or admissions
+        Enrollment.objects.create(
+            student=s_pend, course=self.course, batch=self.batch,
+            status=Enrollment.Status.PENDING,
+        )
+
+        seats = get_seats_chart_data()
+        self.assertTrue(seats['has_data'])
+        self.assertEqual(seats['labels'], ['Chart Batch'])
+        self.assertEqual(seats['filled'], [3])
+        self.assertEqual(seats['free'], [7])
+
+        admissions = get_admissions_last_12_months()
+        self.assertTrue(admissions['has_data'])
+        self.assertEqual(len(admissions['labels']), 12)
+        self.assertEqual(len(admissions['values']), 12)
+        self.assertEqual(sum(admissions['values']), 2)
+        self.assertEqual(admissions['values'][-1], 1)
+        self.assertEqual(admissions['values'][-2], 1)
+
+        self.client.force_login(self.superuser)
+        resp = self.client.get(reverse('manage:dashboard'))
+        self.assertContains(resp, 'id="seats-chart"')
+        self.assertContains(resp, 'id="admissions-chart"')

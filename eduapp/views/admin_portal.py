@@ -16,8 +16,10 @@ from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Tas
 from eduapp.services.billing import (
     approve_enrollment,
     compute_seat_info,
+    get_admissions_last_12_months,
     get_batch_free_seats_map,
     get_batch_summaries,
+    get_seats_chart_data,
     reject_enrollment,
     total_approved_students_count,
 )
@@ -50,6 +52,8 @@ def admin_dashboard(request):
         'total_teachers': total_teachers,
         'active_batches': active_batches,
         'pending_enrollments': pending_enrollments,
+        'seats_chart_data': get_seats_chart_data(),
+        'admissions_chart_data': get_admissions_last_12_months(),
     })
 
 
