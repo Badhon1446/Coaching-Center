@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, Course, Enrollment, Teacher
+from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Subject, Task, Teacher
 
 PASSWORD = 'StrongPassword123!'
 
@@ -248,3 +248,150 @@ class AdminCoursesTests(TestCase):
         )
         self.course.refresh_from_db()
         self.assertEqual(self.course.seats, 40)
+
+
+class AdminTeachersTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.teacher_user = AuthUser.objects.create_user(
+            email='teacher@example.com',
+            password=PASSWORD,
+            name='Teacher One',
+        )
+        self.teacher = Teacher.objects.create(
+            user=self.teacher_user,
+            designation='Senior Lecturer',
+        )
+        self.other_user = AuthUser.objects.create_user(
+            email='candidate@example.com',
+            password=PASSWORD,
+            name='Candidate User',
+        )
+        self.batch_a = Batch.objects.create(
+            name='Batch Alpha',
+            start_date=timezone.now(),
+            seat=30,
+            is_active=True,
+        )
+        self.batch_b = Batch.objects.create(
+            name='Batch Beta',
+            start_date=timezone.now(),
+            seat=25,
+            is_active=True,
+        )
+        self.subject = Subject.objects.create(
+            name='Physics',
+            is_active=True,
+            create_by=self.superuser,
+        )
+
+    def test_non_superuser_blocked_from_teachers(self):
+        self.client.force_login(self.other_user)
+        self.assertRedirects(
+            self.client.get(reverse('manage:teachers')),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        resp = self.client.post(
+            reverse('manage:teacher_toggle_batch', args=[self.teacher.id, self.batch_a.id]),
+        )
+        self.assertRedirects(resp, reverse('dashboard'), fetch_redirect_response=False)
+        self.assertFalse(self.batch_a.assign_teacher.filter(id=self.teacher.id).exists())
+
+    def test_teachers_list_and_add_existing_and_new_user(self):
+        self.client.force_login(self.superuser)
+        resp = self.client.get(reverse('manage:teachers'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Teacher One')
+        self.assertContains(resp, 'Batch Alpha')
+
+        # Add existing user as teacher
+        resp = self.client.post(reverse('manage:teacher_add'), {
+            'mode': 'existing',
+            'existing_user_id': str(self.other_user.id),
+            'designation': 'Assistant Lecturer',
+        })
+        self.assertRedirects(resp, reverse('manage:teachers'))
+        self.assertTrue(Teacher.objects.filter(user=self.other_user, designation='Assistant Lecturer').exists())
+
+        # Create new user and teacher
+        resp = self.client.post(reverse('manage:teacher_add'), {
+            'mode': 'new',
+            'name': 'New Teacher',
+            'email': 'newteacher@example.com',
+            'phone': '01711223344',
+            'password': PASSWORD,
+            'designation': 'Math Instructor',
+        })
+        self.assertRedirects(resp, reverse('manage:teachers'))
+        new_user = AuthUser.objects.get(email='newteacher@example.com')
+        self.assertTrue(Teacher.objects.filter(user=new_user, designation='Math Instructor').exists())
+
+        # Duplicate email rejected
+        before_count = Teacher.objects.count()
+        self.client.post(reverse('manage:teacher_add'), {
+            'mode': 'new',
+            'name': 'Dup',
+            'email': 'newteacher@example.com',
+            'password': PASSWORD,
+            'designation': 'Dup',
+        })
+        self.assertEqual(Teacher.objects.count(), before_count)
+
+    def test_teacher_batch_toggle_and_undo(self):
+        self.client.force_login(self.superuser)
+        ajax = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        url = reverse('manage:teacher_toggle_batch', args=[self.teacher.id, self.batch_a.id])
+
+        # Assign
+        resp = self.client.post(url, **ajax)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()['assigned'])
+        self.assertTrue(self.batch_a.assign_teacher.filter(id=self.teacher.id).exists())
+
+        # Remove (no dependencies)
+        resp = self.client.post(url, **ajax)
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()['assigned'])
+        self.assertFalse(self.batch_a.assign_teacher.filter(id=self.teacher.id).exists())
+
+        # Undo (re-assign with explicit action)
+        resp = self.client.post(url, {'action': 'assign'}, **ajax)
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.json()['assigned'])
+        self.assertTrue(self.batch_a.assign_teacher.filter(id=self.teacher.id).exists())
+
+    def test_teacher_batch_removal_requires_confirm_when_dependencies_exist(self):
+        self.batch_b.assign_teacher.add(self.teacher)
+        BatchSubject.objects.create(batch=self.batch_b, subject=self.subject, teacher=self.teacher)
+        Task.objects.create(
+            assign_teacher=self.teacher,
+            title='Lab 1',
+            subject=self.subject,
+            batch=self.batch_b,
+            dateline=timezone.now() + timezone.timedelta(days=1),
+            description='Do lab',
+        )
+
+        self.client.force_login(self.superuser)
+        ajax = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        url = reverse('manage:teacher_toggle_batch', args=[self.teacher.id, self.batch_b.id])
+
+        # First attempt without confirmed=1 must be blocked with 409
+        resp = self.client.post(url, **ajax)
+        self.assertEqual(resp.status_code, 409)
+        data = resp.json()
+        self.assertTrue(data['needs_confirm'])
+        self.assertEqual(data['bs_count'], 1)
+        self.assertEqual(data['task_count'], 1)
+        self.assertTrue(self.batch_b.assign_teacher.filter(id=self.teacher.id).exists())
+
+        # Confirmed removal succeeds
+        resp = self.client.post(url, {'action': 'remove', 'confirmed': '1'}, **ajax)
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(resp.json()['assigned'])
+        self.assertFalse(self.batch_b.assign_teacher.filter(id=self.teacher.id).exists())

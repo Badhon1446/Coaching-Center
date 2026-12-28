@@ -2,11 +2,15 @@ import json
 import re
 
 from django.contrib import messages
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from django.db import transaction
+from django.db.models import Count
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from eduapp.models import AuthUser, Batch, Course, Enrollment, Teacher
+from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Task, Teacher
 from eduapp.views.decorators import admin_required
 
 
@@ -126,3 +130,174 @@ def course_update(request, course_id):
 
     messages.success(request, f'Updated {course.name}.')
     return redirect('manage:courses')
+
+
+@admin_required
+def teachers_list(request):
+    teachers = (
+        Teacher.objects.select_related('user')
+        .prefetch_related('batches')
+        .order_by('user__name', 'id')
+    )
+    batches = list(Batch.objects.order_by('name', 'id'))
+
+    bs_counts = {
+        (row['teacher_id'], row['batch_id']): row['total']
+        for row in BatchSubject.objects.values('teacher_id', 'batch_id').annotate(total=Count('id'))
+    }
+    task_counts = {
+        (row['assign_teacher_id'], row['batch_id']): row['total']
+        for row in Task.objects.values('assign_teacher_id', 'batch_id').annotate(total=Count('id'))
+    }
+
+    teacher_cards = []
+    for teacher in teachers:
+        assigned_ids = {b.id for b in teacher.batches.all()}
+        chips = []
+        for batch in batches:
+            bs_count = bs_counts.get((teacher.id, batch.id), 0)
+            task_count = task_counts.get((teacher.id, batch.id), 0)
+            chips.append({
+                'batch': batch,
+                'assigned': batch.id in assigned_ids,
+                'has_dependencies': (bs_count + task_count) > 0,
+                'bs_count': bs_count,
+                'task_count': task_count,
+            })
+        teacher_cards.append({
+            'teacher': teacher,
+            'assigned_count': len(assigned_ids),
+            'chips': chips,
+        })
+
+    available_users = AuthUser.objects.filter(teacher__isnull=True).order_by('name', 'email')
+
+    return render(request, 'admin_portal/teachers.html', {
+        'teacher_cards': teacher_cards,
+        'batches': batches,
+        'available_users': available_users,
+    })
+
+
+@admin_required
+@require_POST
+def teacher_add(request):
+    mode = (request.POST.get('mode') or 'existing').strip()
+    designation = (request.POST.get('designation') or '').strip()
+
+    if not designation:
+        messages.error(request, 'Designation is required.')
+        return redirect('manage:teachers')
+
+    if mode == 'existing':
+        user_id = (request.POST.get('existing_user_id') or '').strip()
+        if not user_id.isdigit():
+            messages.error(request, 'Please select a valid user.')
+            return redirect('manage:teachers')
+
+        user = AuthUser.objects.filter(id=int(user_id)).first()
+        if user is None:
+            messages.error(request, 'Selected user was not found.')
+            return redirect('manage:teachers')
+        if Teacher.objects.filter(user=user).exists():
+            messages.error(request, f'{user.name} is already a teacher.')
+            return redirect('manage:teachers')
+
+        teacher = Teacher.objects.create(user=user, designation=designation)
+        messages.success(request, f'{teacher.user.name} added as a teacher.')
+        return redirect('manage:teachers')
+
+    if mode == 'new':
+        name = (request.POST.get('name') or '').strip()
+        email = (request.POST.get('email') or '').strip().lower()
+        phone = (request.POST.get('phone') or '').strip()
+        password = request.POST.get('password') or ''
+
+        if not name or not email or not password:
+            messages.error(request, 'Name, email, and password are required for a new user.')
+            return redirect('manage:teachers')
+
+        try:
+            validate_email(email)
+        except ValidationError:
+            messages.error(request, 'Please enter a valid email address.')
+            return redirect('manage:teachers')
+
+        if len(phone) > 11:
+            messages.error(request, 'Phone number must be at most 11 characters.')
+            return redirect('manage:teachers')
+
+        if AuthUser.objects.filter(email__iexact=email).exists():
+            messages.error(request, 'An account with this email already exists.')
+            return redirect('manage:teachers')
+
+        with transaction.atomic():
+            user = AuthUser.objects.create_user(
+                email=email,
+                password=password,
+                name=name,
+                phone=phone,
+            )
+            teacher = Teacher.objects.create(user=user, designation=designation)
+
+        messages.success(request, f'{teacher.user.name} created and added as a teacher.')
+        return redirect('manage:teachers')
+
+    messages.error(request, 'Invalid teacher creation mode.')
+    return redirect('manage:teachers')
+
+
+@admin_required
+@require_POST
+def teacher_toggle_batch(request, teacher_id, batch_id):
+    teacher = get_object_or_404(Teacher.objects.select_related('user'), id=teacher_id)
+    batch = get_object_or_404(Batch, id=batch_id)
+
+    currently_assigned = batch.assign_teacher.filter(id=teacher.id).exists()
+    requested_action = (request.POST.get('action') or '').strip().lower()
+
+    if requested_action == 'assign':
+        target_assigned = True
+    elif requested_action == 'remove':
+        target_assigned = False
+    else:
+        target_assigned = not currently_assigned
+
+    if not target_assigned and currently_assigned:
+        bs_count = BatchSubject.objects.filter(teacher=teacher, batch=batch).count()
+        task_count = Task.objects.filter(assign_teacher=teacher, batch=batch).count()
+        confirmed = request.POST.get('confirmed') in ('1', 'true', 'yes')
+        if (bs_count + task_count) > 0 and not confirmed:
+            msg = (
+                f'{teacher.user.name} has {bs_count} subject assignment(s) and '
+                f'{task_count} task(s) in {batch.name}. Remove from batch anyway?'
+            )
+            if _is_ajax(request):
+                return JsonResponse({
+                    'ok': False,
+                    'needs_confirm': True,
+                    'bs_count': bs_count,
+                    'task_count': task_count,
+                    'message': msg,
+                }, status=409)
+            messages.warning(request, msg)
+            return redirect('manage:teachers')
+
+    if target_assigned:
+        batch.assign_teacher.add(teacher)
+        message = f'Assigned {teacher.user.name} to {batch.name}.'
+    else:
+        batch.assign_teacher.remove(teacher)
+        message = f'Removed {teacher.user.name} from {batch.name}.'
+
+    if _is_ajax(request):
+        return JsonResponse({
+            'ok': True,
+            'assigned': target_assigned,
+            'teacher_id': teacher.id,
+            'batch_id': batch.id,
+            'message': message,
+        })
+
+    messages.success(request, message)
+    return redirect('manage:teachers')
