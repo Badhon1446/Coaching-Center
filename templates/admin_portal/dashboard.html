@@ -5,15 +5,17 @@
 {% block admin_content %}
   {% url 'manage:teachers' as teachers_url %}
   {% url 'manage:batches' as batches_url %}
+  {% url 'manage:enrollments' as enrollments_url %}
 
   <div class="mb-6">
     <h2 class="text-2xl font-bold text-slate-900">Welcome back, {{ request.user.name }}</h2>
-    <p class="mt-1 text-sm text-slate-500">Overview of students, teachers, and active batches.</p>
+    <p class="mt-1 text-sm text-slate-500">Overview of students, teachers, active batches, and pending enrollments.</p>
   </div>
 
-  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
     {% include 'components/card.html' with title='Students' value=total_students subtitle='Approved enrollments' icon='fa-solid fa-user-graduate' tone='emerald' %}
     {% include 'components/card.html' with title='Teachers' value=total_teachers subtitle='Teaching staff' icon='fa-solid fa-chalkboard-user' tone='slate' href=teachers_url %}
     {% include 'components/card.html' with title='Active batches' value=active_batches subtitle='Currently running' icon='fa-solid fa-layer-group' tone='emerald' href=batches_url %}
+    {% include 'components/card.html' with title='Pending enrollments' value=pending_enrollments subtitle='Awaiting review' icon='fa-solid fa-user-clock' tone='amber' href=enrollments_url %}
   </div>
 {% endblock %}

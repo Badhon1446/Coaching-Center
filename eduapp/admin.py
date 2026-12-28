@@ -1,4 +1,5 @@
 from django.contrib import admin
+from django.utils import timezone
 from .models import Subject,Teacher, Batch,Task,Course,Enrollment,AuthUser,BatchSubject,Result,TaskIssu,TaskSubmissions,Resource,BlogCategory,BlogComment,BlogLike,BlogPost
 # Register your models here.
 
@@ -44,7 +45,9 @@ class EnrollmentAdmin(admin.ModelAdmin):
             batch = enrollment.batch or enrollment.course.batch.first()
             enrollment.batch = batch
             enrollment.status = Enrollment.Status.APPROVED
-            enrollment.save(update_fields=['batch', 'status'])
+            if not enrollment.approved_at:
+                enrollment.approved_at = timezone.now()
+            enrollment.save(update_fields=['batch', 'status', 'approved_at'])
             if batch and enrollment.student.batch_id != batch.id:
                 enrollment.student.batch = batch
                 enrollment.student.save(update_fields=['batch'])
@@ -53,6 +56,8 @@ class EnrollmentAdmin(admin.ModelAdmin):
 
     def save_model(self, request, obj, form, change):
         if obj.status == Enrollment.Status.APPROVED:
+            if not obj.approved_at:
+                obj.approved_at = timezone.now()
             if not obj.batch:
                 obj.batch = obj.course.batch.first()
             if obj.batch and obj.student.batch_id != obj.batch.id:

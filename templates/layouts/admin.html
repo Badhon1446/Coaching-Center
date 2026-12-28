@@ -1,5 +1,5 @@
 {% extends 'layouts/_base.html' %}
-{% load static %}
+{% load static admin_tags %}
 
 {% block title %}{% block page_title %}Admin Portal{% endblock %} | SUN-DIAL{% endblock %}
 
@@ -39,6 +39,22 @@
         <span>Batches</span>
       </a>
 
+      {% get_pending_enrollments_count as sidebar_pending_count %}
+      <a href="{% url 'manage:enrollments' %}"
+         class="flex min-h-[40px] items-center justify-between gap-2 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+         {% if current == 'enrollments' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+        <span class="flex items-center gap-3">
+          <i class="fa-solid fa-user-check w-5 text-center"></i>
+          <span>Enrollments</span>
+        </span>
+        {% if sidebar_pending_count > 0 %}
+          <span class="inline-flex min-w-[1.5rem] items-center justify-center rounded-full px-2 py-0.5 text-xs font-bold
+            {% if current == 'enrollments' %}bg-white/20 text-white{% else %}bg-amber-100 text-amber-800{% endif %}">
+            {{ sidebar_pending_count }}
+          </span>
+        {% endif %}
+      </a>
+
       <a href="{% url 'manage:teachers' %}"
          class="flex min-h-[40px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
          {% if current == 'teachers' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
@@ -75,7 +91,7 @@
         <button type="button" onclick="toggleAdminSidebar(true)" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 lg:hidden" aria-label="Open sidebar">
           <i class="fa-solid fa-bars"></i>
         </button>
-        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}{% if current == 'dashboard' %}Dashboard{% elif current == 'batches' or current == 'batch_detail' %}Batches{% elif current == 'teachers' %}Teachers{% elif current == 'courses' %}Courses{% else %}Admin Portal{% endif %}{% endblock %}</h1>
+        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}{% if current == 'dashboard' %}Dashboard{% elif current == 'batches' or current == 'batch_detail' %}Batches{% elif current == 'enrollments' %}Enrollments{% elif current == 'teachers' %}Teachers{% elif current == 'courses' %}Courses{% else %}Admin Portal{% endif %}{% endblock %}</h1>
       </div>
 
       <a href="{% url 'manage:dashboard' %}" class="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-600">

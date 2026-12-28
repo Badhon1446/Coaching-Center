@@ -1,0 +1,192 @@
+{% extends 'layouts/admin.html' %}
+
+{% block page_title %}Enrollments{% endblock %}
+
+{% block admin_content %}
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h2 class="text-2xl font-bold text-slate-900">Enrollments</h2>
+      <p class="mt-1 text-sm text-slate-500">Review pending enrollment requests, assign batches with free seats, or view approved and rejected records.</p>
+    </div>
+  </div>
+
+  <div class="mb-6 flex flex-wrap gap-2">
+    <a href="{% url 'manage:enrollments' %}?tab=pending"
+       class="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition
+       {% if tab == 'pending' %}border-emerald-600 bg-emerald-600 text-white shadow-sm{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}">
+      <span>Pending</span>
+      <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if tab == 'pending' %}bg-white/20 text-white{% else %}bg-amber-100 text-amber-800{% endif %}">
+        {{ counts.pending }}
+      </span>
+    </a>
+
+    <a href="{% url 'manage:enrollments' %}?tab=approved"
+       class="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition
+       {% if tab == 'approved' %}border-emerald-600 bg-emerald-600 text-white shadow-sm{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}">
+      <span>Approved</span>
+      <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if tab == 'approved' %}bg-white/20 text-white{% else %}bg-emerald-50 text-emerald-700{% endif %}">
+        {{ counts.approved }}
+      </span>
+    </a>
+
+    <a href="{% url 'manage:enrollments' %}?tab=rejected"
+       class="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition
+       {% if tab == 'rejected' %}border-emerald-600 bg-emerald-600 text-white shadow-sm{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}">
+      <span>Rejected</span>
+      <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if tab == 'rejected' %}bg-white/20 text-white{% else %}bg-slate-100 text-slate-700{% endif %}">
+        {{ counts.rejected }}
+      </span>
+    </a>
+  </div>
+
+  {% if rows %}
+    <div class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        {% if tab == 'pending' %}
+          <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th class="px-5 py-3.5">Student</th>
+                <th class="px-5 py-3.5">Phone</th>
+                <th class="px-5 py-3.5">Course</th>
+                <th class="px-5 py-3.5">Batch</th>
+                <th class="px-5 py-3.5 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+              {% for row in rows %}
+                <tr class="hover:bg-slate-50/70">
+                  <td class="px-5 py-4 align-top">
+                    <div class="font-semibold text-slate-900">{{ row.enrollment.student.name }}</div>
+                    <div class="text-xs text-slate-400">{{ row.enrollment.student.email }}</div>
+                  </td>
+                  <td class="px-5 py-4 align-top text-slate-700 whitespace-nowrap">
+                    {{ row.enrollment.student.phone|default:'—' }}
+                  </td>
+                  <td class="px-5 py-4 align-top font-medium text-slate-800 whitespace-nowrap">
+                    {{ row.enrollment.course.name }}
+                  </td>
+                  <td class="px-5 py-4 align-top min-w-[220px]">
+                    {% if row.batch_options %}
+                      <select
+                        name="batch_id"
+                        form="approve-form-{{ row.enrollment.id }}"
+                        aria-label="Select batch for {{ row.enrollment.student.name }}"
+                        class="sd-input min-h-[40px] py-2 text-xs"
+                      >
+                        {% for opt in row.batch_options %}
+                          <option value="{{ opt.batch.id }}" {% if opt.batch.id == row.selected_batch_id %}selected{% endif %}>
+                            {{ opt.batch.name }} ({% if opt.is_full %}Full{% else %}{{ opt.free }} free{% endif %})
+                          </option>
+                        {% endfor %}
+                      </select>
+                      {% if row.all_full %}
+                        <p class="mt-1 text-xs font-medium text-red-600">All linked batches are full.</p>
+                      {% endif %}
+                    {% else %}
+                      <span class="text-xs font-medium text-amber-700">No batches linked to this course</span>
+                    {% endif %}
+                  </td>
+                  <td class="px-5 py-4 align-top text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-2">
+                      <form id="approve-form-{{ row.enrollment.id }}" method="post" action="{% url 'manage:enrollment_approve' row.enrollment.id %}">
+                        {% csrf_token %}
+                        <button type="submit" class="sd-btn-primary min-h-[40px] px-4 py-2 text-xs">
+                          <i class="fa-solid fa-check"></i>
+                          <span>Approve</span>
+                        </button>
+                      </form>
+                      <form method="post" action="{% url 'manage:enrollment_reject' row.enrollment.id %}">
+                        {% csrf_token %}
+                        <button type="submit" class="sd-btn-danger min-h-[40px] px-4 py-2 text-xs">
+                          <i class="fa-solid fa-xmark"></i>
+                          <span>Reject</span>
+                        </button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% elif tab == 'approved' %}
+          <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th class="px-5 py-3.5">Student</th>
+                <th class="px-5 py-3.5">Phone</th>
+                <th class="px-5 py-3.5">Course</th>
+                <th class="px-5 py-3.5">Batch</th>
+                <th class="px-5 py-3.5">Approved</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+              {% for row in rows %}
+                <tr class="hover:bg-slate-50/70">
+                  <td class="px-5 py-4 align-top">
+                    <div class="font-semibold text-slate-900">{{ row.enrollment.student.name }}</div>
+                    <div class="text-xs text-slate-400">{{ row.enrollment.student.email }}</div>
+                  </td>
+                  <td class="px-5 py-4 align-top text-slate-700 whitespace-nowrap">
+                    {{ row.enrollment.student.phone|default:'—' }}
+                  </td>
+                  <td class="px-5 py-4 align-top font-medium text-slate-800 whitespace-nowrap">
+                    {{ row.enrollment.course.name }}
+                  </td>
+                  <td class="px-5 py-4 align-top whitespace-nowrap">
+                    {% if row.enrollment.batch %}
+                      {% include 'components/badge.html' with label=row.enrollment.batch.name variant='emerald' %}
+                    {% else %}
+                      <span class="text-xs text-slate-400">No batch</span>
+                    {% endif %}
+                  </td>
+                  <td class="px-5 py-4 align-top text-xs text-slate-500 whitespace-nowrap">
+                    {{ row.enrollment.approved_at|date:'d M Y, h:i A'|default:'—' }}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% else %}
+          <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+            <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+              <tr>
+                <th class="px-5 py-3.5">Student</th>
+                <th class="px-5 py-3.5">Phone</th>
+                <th class="px-5 py-3.5">Course</th>
+                <th class="px-5 py-3.5">Requested</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100 bg-white">
+              {% for row in rows %}
+                <tr class="hover:bg-slate-50/70">
+                  <td class="px-5 py-4 align-top">
+                    <div class="font-semibold text-slate-900">{{ row.enrollment.student.name }}</div>
+                    <div class="text-xs text-slate-400">{{ row.enrollment.student.email }}</div>
+                  </td>
+                  <td class="px-5 py-4 align-top text-slate-700 whitespace-nowrap">
+                    {{ row.enrollment.student.phone|default:'—' }}
+                  </td>
+                  <td class="px-5 py-4 align-top font-medium text-slate-800 whitespace-nowrap">
+                    {{ row.enrollment.course.name }}
+                  </td>
+                  <td class="px-5 py-4 align-top text-xs text-slate-500 whitespace-nowrap">
+                    {{ row.enrollment.created_at|date:'d M Y, h:i A' }}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        {% endif %}
+      </div>
+    </div>
+  {% else %}
+    {% if tab == 'pending' %}
+      {% include 'components/empty_state.html' with icon='fa-solid fa-user-check' title='No pending enrollments' description='New enrollment requests from students will appear here for batch assignment and approval.' %}
+    {% elif tab == 'approved' %}
+      {% include 'components/empty_state.html' with icon='fa-solid fa-user-graduate' title='No approved enrollments yet' description='Approved student enrollments will appear here.' %}
+    {% else %}
+      {% include 'components/empty_state.html' with icon='fa-solid fa-user-xmark' title='No rejected enrollments' description='Any rejected enrollment requests will be listed here.' %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

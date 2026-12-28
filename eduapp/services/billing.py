@@ -1,4 +1,6 @@
+from django.db import transaction
 from django.db.models import Count, Q
+from django.utils import timezone
 
 from eduapp.models import AuthUser, Batch, Enrollment
 
@@ -22,6 +24,20 @@ def get_batch_enrolled_count(batch):
         .distinct()
         .count()
     )
+
+
+def get_batch_free_seats_map():
+    """Return {batch_id: free_seats} across all batches using approved enrollments."""
+    counts = dict(
+        Enrollment.objects.filter(status=Enrollment.Status.APPROVED, batch_id__isnull=False)
+        .values('batch_id')
+        .annotate(total=Count('student_id', distinct=True))
+        .values_list('batch_id', 'total')
+    )
+    return {
+        batch.id: batch.seat - counts.get(batch.id, 0)
+        for batch in Batch.objects.all()
+    }
 
 
 def compute_seat_info(seat, enrolled_count):
@@ -71,3 +87,64 @@ def get_batch_summaries():
             **seat_info,
         })
     return summaries
+
+
+def approve_enrollment(enrollment_id, batch_id):
+    """Approve a pending enrollment inside a transaction after checking batch seats."""
+    with transaction.atomic():
+        enrollment = (
+            Enrollment.objects.select_for_update()
+            .select_related('student', 'course')
+            .filter(id=enrollment_id)
+            .first()
+        )
+        if enrollment is None:
+            return False, 'Enrollment not found.'
+        if enrollment.status != Enrollment.Status.PENDING:
+            return False, f'Enrollment for {enrollment.student.name} is already {enrollment.get_status_display().lower()}.'
+
+        if not batch_id:
+            return False, 'Please select a batch before approving.'
+
+        batch = Batch.objects.select_for_update().filter(id=batch_id).first()
+        if batch is None:
+            return False, 'Selected batch was not found.'
+
+        if not enrollment.course.batch.filter(id=batch.id).exists():
+            return False, f'{batch.name} is not linked to {enrollment.course.name}.'
+
+        enrolled_count = get_batch_enrolled_count(batch)
+        free_seats = batch.seat - enrolled_count
+        if free_seats <= 0:
+            return False, f'{batch.name} is full ({enrolled_count}/{batch.seat} seats filled, 0 free).'
+
+        enrollment.status = Enrollment.Status.APPROVED
+        enrollment.batch = batch
+        enrollment.approved_at = timezone.now()
+        enrollment.save(update_fields=['status', 'batch', 'approved_at'])
+
+        # Keep AuthUser.batch synced so existing teacher pages continue working.
+        if enrollment.student.batch_id != batch.id:
+            enrollment.student.batch = batch
+            enrollment.student.save(update_fields=['batch'])
+
+        return True, f'Approved {enrollment.student.name} into {batch.name}.'
+
+
+def reject_enrollment(enrollment_id):
+    """Reject a pending enrollment inside a transaction."""
+    with transaction.atomic():
+        enrollment = (
+            Enrollment.objects.select_for_update()
+            .select_related('student', 'course')
+            .filter(id=enrollment_id)
+            .first()
+        )
+        if enrollment is None:
+            return False, 'Enrollment not found.'
+        if enrollment.status != Enrollment.Status.PENDING:
+            return False, f'Enrollment for {enrollment.student.name} is already {enrollment.get_status_display().lower()}.'
+
+        enrollment.status = Enrollment.Status.REJECTED
+        enrollment.save(update_fields=['status'])
+        return True, f'Rejected {enrollment.student.name} for {enrollment.course.name}.'

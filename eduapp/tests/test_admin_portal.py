@@ -519,3 +519,132 @@ class AdminBatchesAndSeatLogicTests(TestCase):
             reverse('dashboard'),
             fetch_redirect_response=False,
         )
+
+
+class AdminEnrollmentsTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.batch_full = Batch.objects.create(
+            name='Batch A Full',
+            start_date=timezone.now(),
+            seat=1,
+            is_active=True,
+        )
+        self.batch_open = Batch.objects.create(
+            name='Batch B Open',
+            start_date=timezone.now(),
+            seat=5,
+            is_active=True,
+        )
+        self.batch_unlinked = Batch.objects.create(
+            name='Batch C Unlinked',
+            start_date=timezone.now(),
+            seat=5,
+            is_active=True,
+        )
+        self.course = Course.objects.create(
+            name='Biology HSC',
+            seats=10,
+            short_description='Biology',
+            price=1800,
+        )
+        self.course.batch.add(self.batch_full, self.batch_open)
+
+        self.existing_stu = AuthUser.objects.create_user(
+            email='existing@example.com', password=PASSWORD, name='Existing Stu', batch=self.batch_full,
+        )
+        Enrollment.objects.create(
+            student=self.existing_stu,
+            course=self.course,
+            batch=self.batch_full,
+            status=Enrollment.Status.APPROVED,
+            approved_at=timezone.now(),
+        )
+
+        self.pending_stu = AuthUser.objects.create_user(
+            email='applicant@example.com', password=PASSWORD, name='Applicant One', phone='01799998888',
+        )
+        self.pending_enrollment = Enrollment.objects.create(
+            student=self.pending_stu,
+            course=self.course,
+            status=Enrollment.Status.PENDING,
+        )
+
+    def test_pending_badge_dashboard_card_and_preselected_free_batch(self):
+        self.client.force_login(self.superuser)
+
+        dash = self.client.get(reverse('manage:dashboard'))
+        self.assertEqual(dash.context['pending_enrollments'], 1)
+        self.assertContains(dash, 'Pending enrollments')
+
+        resp = self.client.get(reverse('manage:enrollments'))
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'Applicant One')
+        self.assertNotContains(resp, 'Batch C Unlinked')
+
+        row = resp.context['rows'][0]
+        # Batch A Full has 0 free seats, so Batch B Open (first with a free seat) is preselected
+        self.assertEqual(row['selected_batch_id'], self.batch_open.id)
+
+    def test_approve_blocks_when_batch_full_or_unlinked(self):
+        self.client.force_login(self.superuser)
+
+        # Trying to approve into full batch fails and keeps status pending
+        resp = self.client.post(
+            reverse('manage:enrollment_approve', args=[self.pending_enrollment.id]),
+            {'batch_id': str(self.batch_full.id)},
+            follow=True,
+        )
+        self.assertContains(resp, 'is full')
+        self.pending_enrollment.refresh_from_db()
+        self.assertEqual(self.pending_enrollment.status, Enrollment.Status.PENDING)
+        self.assertIsNone(self.pending_enrollment.approved_at)
+
+        # Trying to approve into batch not linked to course fails
+        resp = self.client.post(
+            reverse('manage:enrollment_approve', args=[self.pending_enrollment.id]),
+            {'batch_id': str(self.batch_unlinked.id)},
+            follow=True,
+        )
+        self.assertContains(resp, 'not linked')
+        self.pending_enrollment.refresh_from_db()
+        self.assertEqual(self.pending_enrollment.status, Enrollment.Status.PENDING)
+
+    def test_approve_sets_status_batch_approved_at_and_student_batch(self):
+        self.client.force_login(self.superuser)
+        resp = self.client.post(
+            reverse('manage:enrollment_approve', args=[self.pending_enrollment.id]),
+            {'batch_id': str(self.batch_open.id)},
+        )
+        self.assertRedirects(resp, reverse('manage:enrollments'))
+
+        self.pending_enrollment.refresh_from_db()
+        self.pending_stu.refresh_from_db()
+        self.assertEqual(self.pending_enrollment.status, Enrollment.Status.APPROVED)
+        self.assertEqual(self.pending_enrollment.batch, self.batch_open)
+        self.assertIsNotNone(self.pending_enrollment.approved_at)
+        self.assertEqual(self.pending_stu.batch, self.batch_open)
+
+        # Approved tab shows the record
+        approved_page = self.client.get(reverse('manage:enrollments') + '?tab=approved')
+        self.assertContains(approved_page, 'Applicant One')
+
+    def test_reject_enrollment_and_non_superuser_blocked(self):
+        self.client.force_login(self.pending_stu)
+        resp = self.client.post(reverse('manage:enrollment_reject', args=[self.pending_enrollment.id]))
+        self.assertRedirects(resp, reverse('dashboard'), fetch_redirect_response=False)
+        self.pending_enrollment.refresh_from_db()
+        self.assertEqual(self.pending_enrollment.status, Enrollment.Status.PENDING)
+
+        self.client.force_login(self.superuser)
+        resp = self.client.post(reverse('manage:enrollment_reject', args=[self.pending_enrollment.id]))
+        self.assertRedirects(resp, reverse('manage:enrollments'))
+        self.pending_enrollment.refresh_from_db()
+        self.assertEqual(self.pending_enrollment.status, Enrollment.Status.REJECTED)
+
+        rejected_page = self.client.get(reverse('manage:enrollments') + '?tab=rejected')
+        self.assertContains(rejected_page, 'Applicant One')

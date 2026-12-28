@@ -12,8 +12,11 @@ from django.views.decorators.http import require_POST
 
 from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Task, Teacher
 from eduapp.services.billing import (
+    approve_enrollment,
     compute_seat_info,
+    get_batch_free_seats_map,
     get_batch_summaries,
+    reject_enrollment,
     total_approved_students_count,
 )
 from eduapp.views.decorators import admin_required
@@ -38,11 +41,13 @@ def admin_dashboard(request):
     total_students = total_approved_students_count()
     total_teachers = Teacher.objects.count()
     active_batches = Batch.objects.filter(is_active=True).count()
+    pending_enrollments = Enrollment.objects.filter(status=Enrollment.Status.PENDING).count()
 
     return render(request, 'admin_portal/dashboard.html', {
         'total_students': total_students,
         'total_teachers': total_teachers,
         'active_batches': active_batches,
+        'pending_enrollments': pending_enrollments,
     })
 
 
@@ -89,6 +94,91 @@ def batch_detail(request, batch_id):
         'student_rows': student_rows,
         'seat_info': seat_info,
     })
+
+
+@admin_required
+def enrollments_list(request):
+    tab = (request.GET.get('tab') or Enrollment.Status.PENDING).strip().lower()
+    valid_tabs = {
+        Enrollment.Status.PENDING,
+        Enrollment.Status.APPROVED,
+        Enrollment.Status.REJECTED,
+    }
+    if tab not in valid_tabs:
+        tab = Enrollment.Status.PENDING
+
+    status_counts = {
+        row['status']: row['total']
+        for row in Enrollment.objects.values('status').annotate(total=Count('id'))
+    }
+
+    enrollments = list(
+        Enrollment.objects.filter(status=tab)
+        .select_related('student', 'course', 'batch')
+        .prefetch_related('course__batch')
+        .order_by('-created_at', '-id')
+    )
+
+    rows = []
+    if tab == Enrollment.Status.PENDING:
+        free_seats_map = get_batch_free_seats_map()
+        for enrollment in enrollments:
+            course_batches = sorted(enrollment.course.batch.all(), key=lambda b: (b.name, b.id))
+            batch_options = []
+            selected_batch_id = None
+            for batch in course_batches:
+                free = free_seats_map.get(batch.id, batch.seat)
+                batch_options.append({
+                    'batch': batch,
+                    'free': free,
+                    'is_full': free <= 0,
+                })
+                if selected_batch_id is None and free > 0:
+                    selected_batch_id = batch.id
+
+            rows.append({
+                'enrollment': enrollment,
+                'batch_options': batch_options,
+                'selected_batch_id': selected_batch_id,
+                'all_full': bool(batch_options) and selected_batch_id is None,
+            })
+    else:
+        for enrollment in enrollments:
+            rows.append({'enrollment': enrollment})
+
+    return render(request, 'admin_portal/enrollments.html', {
+        'tab': tab,
+        'rows': rows,
+        'counts': {
+            'pending': status_counts.get(Enrollment.Status.PENDING, 0),
+            'approved': status_counts.get(Enrollment.Status.APPROVED, 0),
+            'rejected': status_counts.get(Enrollment.Status.REJECTED, 0),
+        },
+    })
+
+
+@admin_required
+@require_POST
+def enrollment_approve(request, enrollment_id):
+    raw_batch_id = (request.POST.get('batch_id') or '').strip()
+    batch_id = int(raw_batch_id) if raw_batch_id.isdigit() else None
+    ok, msg = approve_enrollment(enrollment_id, batch_id)
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect('manage:enrollments')
+
+
+@admin_required
+@require_POST
+def enrollment_reject(request, enrollment_id):
+    ok, msg = reject_enrollment(enrollment_id)
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect('manage:enrollments')
 
 
 @admin_required
