@@ -38,3 +38,15 @@ def enrolled_required(view_func):
         return view_func(request, *args, **kwargs)
 
     return _wrapped
+
+
+def admin_required(view_func):
+    @login_required
+    @wraps(view_func)
+    def _wrapped(request, *args, **kwargs):
+        if not request.user.is_superuser:
+            messages.error(request, 'Only administrators can access this page.')
+            return redirect('dashboard')
+        return view_func(request, *args, **kwargs)
+
+    return _wrapped

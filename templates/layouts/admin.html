@@ -1,0 +1,84 @@
+{% extends 'layouts/_base.html' %}
+{% load static %}
+
+{% block title %}{% block page_title %}Admin Portal{% endblock %} | SUN-DIAL{% endblock %}
+
+{% block body %}
+{% with current=request.resolver_match.url_name %}
+<div class="min-h-screen flex bg-slate-50">
+  <div id="admin-sidebar-backdrop" class="hidden fixed inset-0 z-30 bg-slate-900/50 lg:hidden" onclick="toggleAdminSidebar(false)"></div>
+
+  <aside id="admin-sidebar" class="fixed inset-y-0 left-0 z-40 flex w-64 -translate-x-full flex-col border-r border-slate-200 bg-white transition-transform duration-200 lg:sticky lg:top-0 lg:h-screen lg:translate-x-0">
+    <div class="flex h-16 items-center justify-between border-b border-slate-100 px-5">
+      <a href="{% url 'home' %}" class="flex items-center gap-3">
+        <div class="h-9 w-9 overflow-hidden rounded-xl border border-emerald-200 bg-emerald-50">
+          <img src="{% static 'sundail.jpg' %}" alt="SUN-DIAL" class="h-full w-full object-cover" />
+        </div>
+        <div>
+          <span class="block text-sm font-extrabold text-slate-900">SUN-DIAL</span>
+          <span class="block text-[11px] font-medium text-emerald-700">Admin Portal</span>
+        </div>
+      </a>
+      <button type="button" onclick="toggleAdminSidebar(false)" class="inline-flex h-10 w-10 items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 lg:hidden" aria-label="Close sidebar">
+        <i class="fa-solid fa-xmark"></i>
+      </button>
+    </div>
+
+    <nav class="flex-1 overflow-y-auto p-4 space-y-1.5" aria-label="Admin sidebar">
+      <a href="{% url 'manage:dashboard' %}"
+         class="flex min-h-[40px] items-center gap-3 rounded-xl px-3.5 py-2.5 text-sm font-semibold transition
+         {% if current == 'dashboard' %}bg-emerald-600 text-white shadow-sm{% else %}text-slate-600 hover:bg-slate-100 hover:text-slate-900{% endif %}">
+        <i class="fa-solid fa-gauge-high w-5 text-center"></i>
+        <span>Dashboard</span>
+      </a>
+    </nav>
+
+    <div class="border-t border-slate-100 p-4 space-y-2">
+      <a href="{% url 'home' %}" class="flex min-h-[40px] items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition">
+        <i class="fa-solid fa-house w-5 text-center"></i>
+        <span>Public Home</span>
+      </a>
+      <form method="post" action="{% url 'logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="flex min-h-[40px] w-full items-center gap-3 rounded-xl px-3.5 py-2 text-sm font-semibold text-red-600 hover:bg-red-50 transition">
+          <i class="fa-solid fa-right-from-bracket w-5 text-center"></i>
+          <span>Logout</span>
+        </button>
+      </form>
+    </div>
+  </aside>
+
+  <div class="flex flex-1 flex-col min-w-0">
+    <header class="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200 bg-white/95 px-4 sm:px-6 backdrop-blur">
+      <div class="flex items-center gap-3 min-w-0">
+        <button type="button" onclick="toggleAdminSidebar(true)" class="inline-flex h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-700 hover:bg-slate-100 lg:hidden" aria-label="Open sidebar">
+          <i class="fa-solid fa-bars"></i>
+        </button>
+        <h1 class="truncate text-lg font-bold text-slate-900">{% block heading %}{% if current == 'dashboard' %}Dashboard{% else %}Admin Portal{% endif %}{% endblock %}</h1>
+      </div>
+
+      <a href="{% url 'manage:dashboard' %}" class="inline-flex items-center gap-2 text-sm font-semibold text-slate-700 hover:text-emerald-600">
+        <i class="fa-solid fa-user-shield text-emerald-600"></i>
+        <span class="hidden sm:inline">{{ request.user.name }}</span>
+      </a>
+    </header>
+
+    <main class="flex-1 p-4 sm:p-6 lg:p-8">
+      <div class="mx-auto max-w-6xl">
+        {% block admin_content %}{% endblock %}
+      </div>
+    </main>
+  </div>
+</div>
+
+<script>
+  function toggleAdminSidebar(open) {
+    const sidebar = document.getElementById('admin-sidebar');
+    const backdrop = document.getElementById('admin-sidebar-backdrop');
+    if (!sidebar || !backdrop) return;
+    sidebar.classList.toggle('-translate-x-full', !open);
+    backdrop.classList.toggle('hidden', !open);
+  }
+</script>
+{% endwith %}
+{% endblock %}

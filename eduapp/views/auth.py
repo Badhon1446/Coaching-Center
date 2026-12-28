@@ -75,11 +75,10 @@ def user_logout(request):
 
 @login_required
 def dashboard(request):
+    if request.user.is_superuser:
+        return redirect('manage:dashboard')
     if request.user.is_teacher:
         return redirect('teacher:dashboard')
-    if request.user.is_superuser:
-        messages.info(request, 'Admin accounts without a teacher profile are managed through the admin panel.')
-        return render(request, 'public/admin_notice.html')
     return redirect('student:dashboard')
 
 

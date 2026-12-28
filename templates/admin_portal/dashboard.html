@@ -1,0 +1,16 @@
+{% extends 'layouts/admin.html' %}
+
+{% block page_title %}Admin Dashboard{% endblock %}
+
+{% block admin_content %}
+  <div class="mb-6">
+    <h2 class="text-2xl font-bold text-slate-900">Welcome back, {{ request.user.name }}</h2>
+    <p class="mt-1 text-sm text-slate-500">Overview of students, teachers, and active batches.</p>
+  </div>
+
+  <div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+    {% include 'components/card.html' with title='Students' value=total_students subtitle='Approved enrollments' icon='fa-solid fa-user-graduate' tone='emerald' %}
+    {% include 'components/card.html' with title='Teachers' value=total_teachers subtitle='Teaching staff' icon='fa-solid fa-chalkboard-user' tone='slate' %}
+    {% include 'components/card.html' with title='Active batches' value=active_batches subtitle='Currently running' icon='fa-solid fa-layer-group' tone='emerald' %}
+  </div>
+{% endblock %}
