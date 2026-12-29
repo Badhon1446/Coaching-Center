@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Subject, Task, Teacher
+from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Resource, Subject, Task, Teacher
 from eduapp.services.billing import (
     compute_seat_info,
     current_dhaka_month,
@@ -851,3 +851,258 @@ class AdminDashboardChartsTests(TestCase):
         resp = self.client.get(reverse('manage:dashboard'))
         self.assertContains(resp, 'id="seats-chart"')
         self.assertContains(resp, 'id="admissions-chart"')
+
+
+class AdminBatchCrudTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.student = AuthUser.objects.create_user(
+            email='student@example.com',
+            password=PASSWORD,
+            name='Student One',
+        )
+        self.teacher_user = AuthUser.objects.create_user(
+            email='teacher@example.com',
+            password=PASSWORD,
+            name='Teacher One',
+        )
+        self.teacher = Teacher.objects.create(user=self.teacher_user, designation='Lecturer')
+        self.subject = Subject.objects.create(name='Physics', is_active=True, create_by=self.superuser)
+        self.course_a = Course.objects.create(
+            name='Physics HSC', seats=30, short_description='Physics', price=2000, is_published=True,
+        )
+        self.course_b = Course.objects.create(
+            name='Chemistry HSC', seats=30, short_description='Chemistry', price=2200, is_published=True,
+        )
+
+    def test_non_superuser_blocked_from_batch_mutations(self):
+        batch = Batch.objects.create(name='Keep Me', start_date=timezone.now(), seat=10, is_active=True)
+        self.client.force_login(self.student)
+
+        for url, data in [
+            (reverse('manage:batch_add'), {'name': 'Hack', 'start_date': '2026-06-01', 'seats': '10', 'courses': [str(self.course_a.id)]}),
+            (reverse('manage:batch_edit', args=[batch.id]), {'name': 'Hacked', 'start_date': '2026-06-01', 'seats': '15', 'courses': [str(self.course_a.id)]}),
+            (reverse('manage:batch_delete', args=[batch.id]), {}),
+            (reverse('manage:batch_toggle_active', args=[batch.id]), {'action': 'deactivate'}),
+        ]:
+            resp = self.client.post(url, data)
+            self.assertRedirects(resp, reverse('dashboard'), fetch_redirect_response=False)
+
+        batch.refresh_from_db()
+        self.assertEqual(batch.name, 'Keep Me')
+        self.assertTrue(batch.is_active)
+
+    def test_add_batch_and_validation(self):
+        self.client.force_login(self.superuser)
+
+        # Missing courses rejected
+        resp = self.client.post(reverse('manage:batch_add'), {
+            'name': 'No Course Batch',
+            'start_date': '2026-06-01',
+            'seats': '25',
+            'is_active': 'on',
+        })
+        self.assertRedirects(resp, reverse('manage:batches'))
+        self.assertFalse(Batch.objects.filter(name='No Course Batch').exists())
+
+        # Invalid seats (0, negative, decimal) rejected
+        for bad_seats in ['0', '-5', '12.5', 'abc', '']:
+            self.client.post(reverse('manage:batch_add'), {
+                'name': 'Bad Seat Batch',
+                'start_date': '2026-06-01',
+                'seats': bad_seats,
+                'courses': [str(self.course_a.id)],
+            })
+            self.assertFalse(Batch.objects.filter(name='Bad Seat Batch').exists())
+
+        # Valid create with multiple courses and optional teacher
+        resp = self.client.post(reverse('manage:batch_add'), {
+            'name': 'Morning Alpha',
+            'start_date': '2026-06-15',
+            'seats': '30',
+            'is_active': 'on',
+            'courses': [str(self.course_a.id), str(self.course_b.id)],
+            'teachers': [str(self.teacher.id)],
+        })
+        self.assertRedirects(resp, reverse('manage:batches'))
+
+        batch = Batch.objects.get(name='Morning Alpha')
+        self.assertEqual(batch.seat, 30)
+        self.assertTrue(batch.is_active)
+        self.assertEqual(batch.start_date.strftime('%Y-%m-%d'), '2026-06-15')
+        self.assertEqual(
+            set(batch.course_set.values_list('id', flat=True)),
+            {self.course_a.id, self.course_b.id},
+        )
+        self.assertEqual(list(batch.assign_teacher.values_list('id', flat=True)), [self.teacher.id])
+
+    def test_edit_batch_and_seat_validation_below_enrolled(self):
+        batch = Batch.objects.create(name='Edit Target', start_date=timezone.now(), seat=10, is_active=True)
+        self.course_a.batch.add(batch)
+
+        s1 = AuthUser.objects.create_user(email='e1@example.com', password=PASSWORD, name='E1')
+        s2 = AuthUser.objects.create_user(email='e2@example.com', password=PASSWORD, name='E2')
+        Enrollment.objects.create(student=s1, course=self.course_a, batch=batch, status=Enrollment.Status.APPROVED)
+        Enrollment.objects.create(student=s2, course=self.course_a, batch=batch, status=Enrollment.Status.APPROVED)
+
+        self.client.force_login(self.superuser)
+
+        # Cannot set seats below current enrolled count (2)
+        resp = self.client.post(
+            reverse('manage:batch_edit', args=[batch.id]),
+            {
+                'name': 'Edit Target',
+                'start_date': '2026-07-01',
+                'seats': '1',
+                'is_active': 'on',
+                'courses': [str(self.course_a.id)],
+            },
+            follow=True,
+        )
+        self.assertContains(resp, 'below the current enrolled count (2)')
+        batch.refresh_from_db()
+        self.assertEqual(batch.seat, 10)
+
+        # Setting seats equal to enrolled count (2) succeeds and updates courses/teachers
+        resp = self.client.post(
+            reverse('manage:batch_edit', args=[batch.id]),
+            {
+                'name': 'Edited Batch',
+                'start_date': '2026-07-01',
+                'seats': '2',
+                'is_active': 'on',
+                'courses': [str(self.course_b.id)],
+                'teachers': [str(self.teacher.id)],
+            },
+        )
+        self.assertRedirects(resp, reverse('manage:batches'))
+        batch.refresh_from_db()
+        self.assertEqual(batch.name, 'Edited Batch')
+        self.assertEqual(batch.seat, 2)
+        self.assertEqual(list(batch.course_set.values_list('id', flat=True)), [self.course_b.id])
+        self.assertEqual(list(batch.assign_teacher.values_list('id', flat=True)), [self.teacher.id])
+
+    def test_delete_empty_batch_succeeds_even_with_course_and_teacher_links(self):
+        batch = Batch.objects.create(name='Empty Batch', start_date=timezone.now(), seat=15, is_active=True)
+        self.course_a.batch.add(batch)
+        batch.assign_teacher.add(self.teacher)
+
+        self.client.force_login(self.superuser)
+        resp = self.client.post(reverse('manage:batch_delete', args=[batch.id]))
+        self.assertRedirects(resp, reverse('manage:batches'))
+        self.assertFalse(Batch.objects.filter(id=batch.id).exists())
+        self.assertTrue(Course.objects.filter(id=self.course_a.id).exists())
+        self.assertTrue(Teacher.objects.filter(id=self.teacher.id).exists())
+
+    def test_linked_batch_is_kept_and_can_be_deactivated_and_reactivated(self):
+        self.client.force_login(self.superuser)
+
+        # 1. Pending/rejected enrollment link keeps batch
+        b_enr = Batch.objects.create(name='Enr Batch', start_date=timezone.now(), seat=15, is_active=True)
+        Enrollment.objects.create(student=self.student, course=self.course_a, batch=b_enr, status=Enrollment.Status.PENDING)
+        resp = self.client.post(reverse('manage:batch_delete', args=[b_enr.id]), follow=True)
+        self.assertContains(resp, 'Cannot delete')
+        self.assertContains(resp, '1 enrollment(s)')
+        self.assertTrue(Batch.objects.filter(id=b_enr.id).exists())
+
+        # 2. Task link keeps batch
+        b_task = Batch.objects.create(name='Task Batch', start_date=timezone.now(), seat=15, is_active=True)
+        Task.objects.create(
+            assign_teacher=self.teacher, title='HW', subject=self.subject, batch=b_task,
+            dateline=timezone.now() + timezone.timedelta(days=1), description='d',
+        )
+        self.client.post(reverse('manage:batch_delete', args=[b_task.id]))
+        self.assertTrue(Batch.objects.filter(id=b_task.id).exists())
+
+        # 3. Resource link keeps batch
+        b_res = Batch.objects.create(name='Res Batch', start_date=timezone.now(), seat=15, is_active=True)
+        Resource.objects.create(
+            title='Notes', resource_type='documentation', teacher=self.teacher_user, batch=b_res,
+        )
+        self.client.post(reverse('manage:batch_delete', args=[b_res.id]))
+        self.assertTrue(Batch.objects.filter(id=b_res.id).exists())
+
+        # 4. BatchSubject link keeps batch
+        b_sub = Batch.objects.create(name='Sub Batch', start_date=timezone.now(), seat=15, is_active=True)
+        BatchSubject.objects.create(batch=b_sub, subject=self.subject, teacher=self.teacher)
+        self.client.post(reverse('manage:batch_delete', args=[b_sub.id]))
+        self.assertTrue(Batch.objects.filter(id=b_sub.id).exists())
+
+        # 5. AuthUser.batch link keeps batch
+        b_stu = Batch.objects.create(name='Stu Link Batch', start_date=timezone.now(), seat=15, is_active=True)
+        self.student.batch = b_stu
+        self.student.save(update_fields=['batch'])
+        self.client.post(reverse('manage:batch_delete', args=[b_stu.id]))
+        self.assertTrue(Batch.objects.filter(id=b_stu.id).exists())
+
+        # Deactivate moves it to Inactive tab, Reactivate brings it back
+        deact_resp = self.client.post(
+            reverse('manage:batch_toggle_active', args=[b_enr.id]),
+            {'action': 'deactivate'},
+            follow=True,
+        )
+        self.assertContains(deact_resp, 'deactivated')
+        b_enr.refresh_from_db()
+        self.assertFalse(b_enr.is_active)
+
+        active_page = self.client.get(reverse('manage:batches') + '?tab=active')
+        self.assertNotIn(b_enr.id, [r['batch'].id for r in active_page.context['batch_rows']])
+        inactive_page = self.client.get(reverse('manage:batches') + '?tab=inactive')
+        self.assertIn(b_enr.id, [r['batch'].id for r in inactive_page.context['batch_rows']])
+
+        react_resp = self.client.post(
+            reverse('manage:batch_toggle_active', args=[b_enr.id]),
+            {'action': 'reactivate'},
+            follow=True,
+        )
+        self.assertContains(react_resp, 'reactivated')
+        b_enr.refresh_from_db()
+        self.assertTrue(b_enr.is_active)
+
+    def test_inactive_batch_rejects_enrollment_in_public_enroll_and_approval(self):
+        inactive_batch = Batch.objects.create(
+            name='Closed Batch', start_date=timezone.now(), seat=20, is_active=False,
+        )
+        self.course_a.batch.add(inactive_batch)
+
+        # Public/student enroll blocked when course has only inactive batches
+        self.client.force_login(self.student)
+        resp = self.client.post(reverse('student:enroll_course', args=[self.course_a.slug]), follow=True)
+        self.assertContains(resp, 'no active batches')
+        self.assertFalse(Enrollment.objects.filter(student=self.student, course=self.course_a).exists())
+
+        # Even if course also has an active batch, explicitly submitting an inactive batch_id is rejected
+        active_batch = Batch.objects.create(
+            name='Open Batch', start_date=timezone.now(), seat=20, is_active=True,
+        )
+        self.course_a.batch.add(active_batch)
+        resp = self.client.post(
+            reverse('student:enroll_course', args=[self.course_a.slug]),
+            {'batch_id': str(inactive_batch.id)},
+            follow=True,
+        )
+        self.assertContains(resp, 'inactive')
+        self.assertFalse(Enrollment.objects.filter(student=self.student, course=self.course_a).exists())
+
+        # Admin approval rejects inactive batch and pending dropdown omits it
+        pending = Enrollment.objects.create(
+            student=self.student, course=self.course_a, status=Enrollment.Status.PENDING,
+        )
+        self.client.force_login(self.superuser)
+        enrollments_page = self.client.get(reverse('manage:enrollments'))
+        self.assertNotContains(enrollments_page, 'Closed Batch')
+        self.assertContains(enrollments_page, 'Open Batch')
+
+        approve_resp = self.client.post(
+            reverse('manage:enrollment_approve', args=[pending.id]),
+            {'batch_id': str(inactive_batch.id)},
+            follow=True,
+        )
+        self.assertContains(approve_resp, 'inactive')
+        pending.refresh_from_db()
+        self.assertEqual(pending.status, Enrollment.Status.PENDING)
+        self.assertIsNone(pending.batch)

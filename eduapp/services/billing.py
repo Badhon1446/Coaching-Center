@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, Enrollment
+from eduapp.models import AuthUser, Batch, BatchSubject, Enrollment, Resource, Task
 
 DHAKA_TZ = ZoneInfo('Asia/Dhaka')
 
@@ -81,8 +81,27 @@ def get_batch_seat_info(batch):
     return compute_seat_info(batch.seat, get_batch_enrolled_count(batch))
 
 
+def get_batch_dependencies(batch):
+    """Return counts of records linked to a batch that must not be destroyed by deletion."""
+    if not batch or not batch.pk:
+        return {
+            'enrollments': 0,
+            'tasks': 0,
+            'resources': 0,
+            'subjects': 0,
+            'students': 0,
+        }
+    return {
+        'enrollments': Enrollment.objects.filter(batch_id=batch.pk).count(),
+        'tasks': Task.objects.filter(batch_id=batch.pk).count(),
+        'resources': Resource.objects.filter(batch_id=batch.pk).count(),
+        'subjects': BatchSubject.objects.filter(batch_id=batch.pk).count(),
+        'students': AuthUser.objects.filter(batch_id=batch.pk).count(),
+    }
+
+
 def get_batch_summaries():
-    """Return all batches annotated with distinct approved student counts and seat info."""
+    """Return all batches annotated with distinct approved student counts, seat info, and dependencies."""
     batches = (
         Batch.objects.annotate(
             approved_count=Count(
@@ -94,13 +113,50 @@ def get_batch_summaries():
         .prefetch_related('course_set', 'assign_teacher__user')
         .order_by('-is_active', 'name', 'id')
     )
+    enrollment_counts = dict(
+        Enrollment.objects.filter(batch_id__isnull=False)
+        .values('batch_id')
+        .annotate(total=Count('id'))
+        .values_list('batch_id', 'total')
+    )
+    task_counts = dict(
+        Task.objects.values('batch_id')
+        .annotate(total=Count('id'))
+        .values_list('batch_id', 'total')
+    )
+    resource_counts = dict(
+        Resource.objects.values('batch_id')
+        .annotate(total=Count('id'))
+        .values_list('batch_id', 'total')
+    )
+    subject_counts = dict(
+        BatchSubject.objects.values('batch_id')
+        .annotate(total=Count('id'))
+        .values_list('batch_id', 'total')
+    )
+    student_link_counts = dict(
+        AuthUser.objects.filter(batch_id__isnull=False)
+        .values('batch_id')
+        .annotate(total=Count('id'))
+        .values_list('batch_id', 'total')
+    )
+
     summaries = []
     for batch in batches:
         seat_info = compute_seat_info(batch.seat, batch.approved_count)
+        deps = {
+            'enrollments': enrollment_counts.get(batch.id, 0),
+            'tasks': task_counts.get(batch.id, 0),
+            'resources': resource_counts.get(batch.id, 0),
+            'subjects': subject_counts.get(batch.id, 0),
+            'students': student_link_counts.get(batch.id, 0),
+        }
         summaries.append({
             'batch': batch,
             'courses': list(batch.course_set.all()),
             'teachers': list(batch.assign_teacher.all()),
+            'deps': deps,
+            'can_delete': not any(deps.values()),
             **seat_info,
         })
     return summaries
@@ -126,6 +182,9 @@ def approve_enrollment(enrollment_id, batch_id):
         batch = Batch.objects.select_for_update().filter(id=batch_id).first()
         if batch is None:
             return False, 'Selected batch was not found.'
+
+        if not batch.is_active:
+            return False, f'{batch.name} is inactive and cannot receive new enrollments.'
 
         if not enrollment.course.batch.filter(id=batch.id).exists():
             return False, f'{batch.name} is not linked to {enrollment.course.name}.'

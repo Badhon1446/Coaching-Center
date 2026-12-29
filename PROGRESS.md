@@ -22,9 +22,14 @@ Branch: `feature/admin-portal`
   - Updated `admin_dashboard` and `templates/admin_portal/dashboard.html` with pinned Chart.js (`4.4.7`), `json_script` payloads, **Seats per batch** (horizontal stacked bar), and **Admissions per month** (12-month line) with friendly empty states.
   - Added `AdminDashboardChartsTests` in `eduapp/tests/test_admin_portal.py`.
   - All 43 tests pass (`manage.py test`) and CSS rebuilt.
+- **Step 8A: Batch add, edit, remove**
+  - Added `get_batch_dependencies` and dependency counts in `get_batch_summaries` (`eduapp/services/billing.py`).
+  - Added `batch_add`, `batch_edit`, `batch_delete`, `batch_toggle_active`, and Active/Inactive tab filtering in `eduapp/views/admin_portal.py`, `eduapp/urls/admin_portal.py`, and `templates/admin_portal/batches.html`.
+  - Enforced `batch.is_active` across `approve_enrollment`, `enrollments_list`, `enroll_course`, `course_detail`, `enroll_catalog`, `student_dashboard`, and `EnrollmentAdmin`.
+  - Added `AdminBatchCrudTests` in `eduapp/tests/test_admin_portal.py`.
 
 ## Next Step
-- **Step 9: Invoices** (models, billing service, "Generate this month's invoices", invoice list on the Payments page).
+- **Step 8B: Teacher remove, and simpler batch assign**
 
 ## Important Decisions
 - `BlogPostViewSet` and `BlogCommentViewSet` filter drafts out in `get_queryset()` so non-owners receive `404` on hidden drafts rather than leaking existence.
@@ -38,3 +43,4 @@ Branch: `feature/admin-portal`
 - Students page lists non-teacher/non-superuser `AuthUser` records, filters batches strictly by approved `Enrollment` rows, and only allows editing contact details or toggling `is_active` (never deletes).
 - Monthly chart bucketing converts `approved_at` to `Asia/Dhaka` in Python from a single indexed query so it works identically on SQLite and MySQL without requiring MySQL timezone tables.
 - Money charts (income and Paid/Partial/Unpaid) and due columns are deferred to Step 12 ("Money everywhere").
+- Batch removal checks `Enrollment`, `Task`, `Resource`, `BatchSubject`, and `AuthUser.batch` links on the server inside `transaction.atomic()`; linked batches cannot be deleted and instead offer deactivation (`is_active=False`), while inactive batches reject enrollments everywhere (public enroll, approval service, and Django admin).

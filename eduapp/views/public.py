@@ -78,9 +78,15 @@ def course_detail(request, slug):
     if request.user.is_authenticated and not request.user.is_teacher:
         enrollment = Enrollment.objects.filter(student=request.user, course=course).select_related('batch').first()
 
+    all_batches = list(course.batch.all())
+    active_batches = [b for b in all_batches if b.is_active]
+    has_only_inactive_batches = bool(all_batches) and not active_batches
+
     return render(request, 'public/course_detail.html', {
         'course': course,
         'enrollment': enrollment,
+        'active_batches': active_batches,
+        'has_only_inactive_batches': has_only_inactive_batches,
     })
 
 

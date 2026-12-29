@@ -6,26 +6,55 @@
   <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div>
       <h2 class="text-2xl font-bold text-slate-900">Batches</h2>
-      <p class="mt-1 text-sm text-slate-500">Approved seat counts, linked courses, teachers, and capacity alerts. Click any row to view its students.</p>
+      <p class="mt-1 text-sm text-slate-500">Create, edit, and manage batch seats, linked courses, and teachers. Click any row to view its students.</p>
     </div>
+    <button type="button" onclick="BatchModalUI.openAdd()" class="sd-btn-primary min-h-[40px]">
+      <i class="fa-solid fa-plus"></i>
+      <span>Add Batch</span>
+    </button>
+  </div>
+
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap gap-2">
+      <a href="{% url 'manage:batches' %}?tab=active"
+         class="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition
+         {% if tab == 'active' %}border-emerald-600 bg-emerald-600 text-white shadow-sm{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}">
+        <span>Active</span>
+        <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if tab == 'active' %}bg-white/20 text-white{% else %}bg-emerald-50 text-emerald-700{% endif %}">
+          {{ active_count }}
+        </span>
+      </a>
+
+      <a href="{% url 'manage:batches' %}?tab=inactive"
+         class="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition
+         {% if tab == 'inactive' %}border-emerald-600 bg-emerald-600 text-white shadow-sm{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}">
+        <span>Inactive</span>
+        <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if tab == 'inactive' %}bg-white/20 text-white{% else %}bg-slate-100 text-slate-700{% endif %}">
+          {{ inactive_count }}
+        </span>
+      </a>
+    </div>
+
     <div class="text-sm font-medium text-slate-500">
-      Total batches: <span class="font-bold text-slate-800">{{ batch_rows|length }}</span>
+      Showing <span class="font-bold text-slate-800">{{ batch_rows|length }}</span> {{ tab }} batch{{ batch_rows|length|pluralize:"es" }}
     </div>
   </div>
 
-  {% if full_count or nearly_full_count %}
-    <div class="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-sm text-amber-900">
-      <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
-      <div class="flex flex-wrap items-center gap-2 font-medium">
-        {% if full_count %}
-          <span class="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700">{{ full_count }} Full</span>
-        {% endif %}
-        {% if nearly_full_count %}
-          <span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{{ nearly_full_count }} Nearly Full</span>
-        {% endif %}
-        <span>Review seat capacity before approving new enrollments.</span>
+  {% if tab == 'active' %}
+    {% if full_count or nearly_full_count %}
+      <div class="mb-6 flex flex-wrap items-center gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-3.5 text-sm text-amber-900">
+        <i class="fa-solid fa-triangle-exclamation text-amber-600"></i>
+        <div class="flex flex-wrap items-center gap-2 font-medium">
+          {% if full_count %}
+            <span class="rounded-full bg-red-100 px-2.5 py-0.5 text-xs font-bold text-red-700">{{ full_count }} Full</span>
+          {% endif %}
+          {% if nearly_full_count %}
+            <span class="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800">{{ nearly_full_count }} Nearly Full</span>
+          {% endif %}
+          <span>Review seat capacity before approving new enrollments.</span>
+        </div>
       </div>
-    </div>
+    {% endif %}
   {% endif %}
 
   {% if batch_rows %}
@@ -39,18 +68,19 @@
               <th class="px-5 py-3.5">Teachers</th>
               <th class="px-5 py-3.5">Enrolled / Seat</th>
               <th class="px-5 py-3.5">Free Seats</th>
-              <th class="px-5 py-3.5 text-right">Students</th>
+              <th class="px-5 py-3.5 text-right">Actions</th>
             </tr>
           </thead>
           <tbody class="divide-y divide-slate-100 bg-white">
             {% for row in batch_rows %}
               <tr
                 class="cursor-pointer transition hover:bg-slate-50"
-                onclick="if (!event.target.closest('a,button')) window.location.href='{% url 'manage:batch_detail' row.batch.id %}'"
+                onclick="if (!event.target.closest('a,button,form,input')) window.location.href='{% url 'manage:batch_detail' row.batch.id %}'"
               >
                 <td class="px-5 py-4 align-top whitespace-nowrap">
                   <div class="font-semibold text-slate-900">{{ row.batch.name }}</div>
-                  <div class="mt-1">
+                  <div class="mt-0.5 text-xs text-slate-400">Starts {{ row.batch.start_date|date:'d M Y' }}</div>
+                  <div class="mt-1.5">
                     {% if row.batch.is_active %}
                       {% include 'components/badge.html' with label='Active' variant='emerald' %}
                     {% else %}
@@ -109,10 +139,60 @@
                 </td>
 
                 <td class="px-5 py-4 align-top text-right whitespace-nowrap">
-                  <a href="{% url 'manage:batch_detail' row.batch.id %}" class="sd-btn-secondary min-h-[40px] px-3.5 py-2 text-xs">
-                    <i class="fa-solid fa-users"></i>
-                    <span>View List</span>
-                  </a>
+                  <div class="inline-flex flex-wrap items-center justify-end gap-2">
+                    <a href="{% url 'manage:batch_detail' row.batch.id %}" class="sd-btn-secondary min-h-[40px] px-3 py-2 text-xs">
+                      <i class="fa-solid fa-users"></i>
+                      <span>Students</span>
+                    </a>
+
+                    <button
+                      type="button"
+                      onclick="BatchModalUI.openEdit(this)"
+                      data-edit-url="{% url 'manage:batch_edit' row.batch.id %}"
+                      data-batch-name="{{ row.batch.name }}"
+                      data-batch-start-date="{{ row.batch.start_date|date:'Y-m-d' }}"
+                      data-batch-seats="{{ row.batch.seat }}"
+                      data-batch-enrolled="{{ row.enrolled }}"
+                      data-batch-active="{% if row.batch.is_active %}true{% else %}false{% endif %}"
+                      data-batch-courses="{% for c in row.courses %}{{ c.id }}{% if not forloop.last %},{% endif %}{% endfor %}"
+                      data-batch-teachers="{% for t in row.teachers %}{{ t.id }}{% if not forloop.last %},{% endif %}{% endfor %}"
+                      class="sd-btn-secondary min-h-[40px] px-3 py-2 text-xs"
+                    >
+                      <i class="fa-solid fa-pen-to-square"></i>
+                      <span>Edit</span>
+                    </button>
+
+                    {% if not row.batch.is_active %}
+                      <form method="post" action="{% url 'manage:batch_toggle_active' row.batch.id %}" class="inline">
+                        {% csrf_token %}
+                        <input type="hidden" name="tab" value="{{ tab }}" />
+                        <input type="hidden" name="action" value="reactivate" />
+                        <button type="submit" class="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100">
+                          <i class="fa-solid fa-rotate-left"></i>
+                          <span>Reactivate</span>
+                        </button>
+                      </form>
+                    {% endif %}
+
+                    <button
+                      type="button"
+                      onclick="BatchRemoveUI.open(this)"
+                      data-delete-url="{% url 'manage:batch_delete' row.batch.id %}"
+                      data-deactivate-url="{% url 'manage:batch_toggle_active' row.batch.id %}"
+                      data-batch-name="{{ row.batch.name }}"
+                      data-batch-active="{% if row.batch.is_active %}true{% else %}false{% endif %}"
+                      data-can-delete="{% if row.can_delete %}true{% else %}false{% endif %}"
+                      data-dep-enrollments="{{ row.deps.enrollments }}"
+                      data-dep-tasks="{{ row.deps.tasks }}"
+                      data-dep-resources="{{ row.deps.resources }}"
+                      data-dep-subjects="{{ row.deps.subjects }}"
+                      data-dep-students="{{ row.deps.students }}"
+                      class="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                    >
+                      <i class="fa-solid fa-trash-can"></i>
+                      <span>Remove</span>
+                    </button>
+                  </div>
                 </td>
               </tr>
             {% endfor %}
@@ -121,6 +201,256 @@
       </div>
     </div>
   {% else %}
-    {% include 'components/empty_state.html' with icon='fa-solid fa-layer-group' title='No batches yet' description='Batches added to the system will appear here with seat usage and student lists.' %}
+    {% if tab == 'active' %}
+      {% include 'components/empty_state.html' with icon='fa-solid fa-layer-group' title='No active batches' description='Add a batch or reactivate an inactive batch to start accepting enrollments.' %}
+    {% else %}
+      {% include 'components/empty_state.html' with icon='fa-solid fa-layer-group' title='No inactive batches' description='Deactivated batches will appear here so you can review or reactivate them.' %}
+    {% endif %}
   {% endif %}
+
+  <template id="batch-form-tpl">
+    <form method="post" action="{% url 'manage:batch_add' %}" id="batch-modal-form" class="space-y-4">
+      {% csrf_token %}
+      <input type="hidden" name="tab" value="{{ tab }}" />
+
+      <div>
+        <label for="id_batch_name" class="mb-1.5 block text-sm font-semibold text-slate-700">Batch Name</label>
+        <input id="id_batch_name" type="text" name="name" maxlength="150" required placeholder="e.g. HSC Science Morning 2026" class="sd-input min-h-[40px]" />
+      </div>
+
+      <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+        <div>
+          <label for="id_batch_start_date" class="mb-1.5 block text-sm font-semibold text-slate-700">Start Date</label>
+          <input id="id_batch_start_date" type="date" name="start_date" required class="sd-input min-h-[40px]" />
+        </div>
+        <div>
+          <label for="id_batch_seats" class="mb-1.5 block text-sm font-semibold text-slate-700">Seats</label>
+          <input id="id_batch_seats" type="number" name="seats" min="1" step="1" required placeholder="30" class="sd-input min-h-[40px]" />
+          <p id="batch-seats-hint" class="mt-1 hidden text-xs text-slate-500"></p>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2.5">
+        <input id="id_batch_active" type="checkbox" name="is_active" checked class="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+        <label for="id_batch_active" class="text-sm font-semibold text-slate-700">Active (open for enrollment)</label>
+      </div>
+
+      <div>
+        <p class="mb-2 block text-sm font-semibold text-slate-700">Courses <span class="text-xs font-normal text-slate-500">(select at least one)</span></p>
+        {% if courses %}
+          <div class="max-h-40 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 p-3">
+            {% for course in courses %}
+              <label class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+                <input type="checkbox" name="courses" value="{{ course.id }}" class="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                <span class="font-medium">{{ course.name }}</span>
+                <span class="ml-auto text-xs text-slate-400">৳{{ course.price }}</span>
+              </label>
+            {% endfor %}
+          </div>
+          <p id="batch-courses-error" class="mt-1.5 hidden text-xs font-semibold text-red-600">Select at least one course.</p>
+        {% else %}
+          <p class="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800">No courses exist yet. Create a course first before adding a batch.</p>
+        {% endif %}
+      </div>
+
+      <div>
+        <p class="mb-2 block text-sm font-semibold text-slate-700">Teachers <span class="text-xs font-normal text-slate-500">(optional)</span></p>
+        {% if teachers %}
+          <div class="max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 p-3">
+            {% for teacher in teachers %}
+              <label class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+                <input type="checkbox" name="teachers" value="{{ teacher.id }}" class="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                <span class="font-medium">{{ teacher.user.name }}</span>
+                <span class="ml-auto text-xs text-slate-400">{{ teacher.designation }}</span>
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-xs text-slate-500">No teachers available yet.</p>
+        {% endif %}
+      </div>
+
+      <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+        <button type="button" onclick="AppModal.close()" class="sd-btn-secondary min-h-[40px]">Cancel</button>
+        <button type="submit" id="batch-modal-submit" class="sd-btn-primary min-h-[40px]">Create Batch</button>
+      </div>
+    </form>
+  </template>
+
+  <template id="batch-remove-tpl">
+    <div class="space-y-4">
+      <div id="batch-remove-confirm-box" class="hidden rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900">
+        <p id="batch-remove-confirm-text" class="font-medium"></p>
+      </div>
+
+      <div id="batch-remove-blocked-box" class="hidden space-y-3 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+        <p class="font-semibold">This batch cannot be deleted because deleting it would destroy history.</p>
+        <p class="text-xs text-amber-900">Linked records found:</p>
+        <ul id="batch-remove-dep-list" class="list-disc space-y-1 pl-5 text-xs font-medium text-amber-900"></ul>
+        <p id="batch-remove-deactivate-hint" class="text-xs text-amber-900"></p>
+      </div>
+
+      <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+        <button type="button" onclick="AppModal.close()" class="sd-btn-secondary min-h-[40px]">Cancel</button>
+
+        <form id="batch-delete-form" method="post" action="" class="hidden">
+          {% csrf_token %}
+          <input type="hidden" name="tab" value="{{ tab }}" />
+          <button type="submit" class="sd-btn-danger min-h-[40px]">Delete Batch</button>
+        </form>
+
+        <form id="batch-deactivate-form" method="post" action="" class="hidden">
+          {% csrf_token %}
+          <input type="hidden" name="tab" value="{{ tab }}" />
+          <input type="hidden" name="action" value="deactivate" />
+          <button type="submit" class="inline-flex min-h-[40px] items-center gap-2 rounded-xl bg-amber-600 px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-amber-700">
+            <i class="fa-solid fa-pause"></i>
+            <span>Deactivate</span>
+          </button>
+        </form>
+      </div>
+    </div>
+  </template>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+  (function () {
+    function bindFormValidation(form) {
+      if (!form) return;
+      form.addEventListener('submit', function (e) {
+        const courseChecked = form.querySelectorAll('input[name="courses"]:checked').length;
+        const courseErr = document.getElementById('batch-courses-error');
+        if (courseChecked === 0) {
+          e.preventDefault();
+          if (courseErr) courseErr.classList.remove('hidden');
+        } else if (courseErr) {
+          courseErr.classList.add('hidden');
+        }
+      });
+    }
+
+    window.BatchModalUI = {
+      openAdd: function () {
+        AppModal.open({
+          title: 'Add Batch',
+          subtitle: 'Create a new batch and link it to one or more courses.',
+          templateId: 'batch-form-tpl',
+        });
+        const body = document.getElementById('shared-modal-body');
+        const form = body.querySelector('form');
+        form.action = "{% url 'manage:batch_add' %}";
+        body.querySelector('input[name="name"]').value = '';
+        body.querySelector('input[name="start_date"]').value = '';
+        const seatsInput = body.querySelector('input[name="seats"]');
+        seatsInput.value = '';
+        seatsInput.min = '1';
+        body.querySelector('input[name="is_active"]').checked = true;
+        document.getElementById('batch-modal-submit').textContent = 'Create Batch';
+        bindFormValidation(form);
+      },
+
+      openEdit: function (btn) {
+        AppModal.open({
+          title: 'Edit ' + btn.dataset.batchName,
+          subtitle: 'Update batch schedule, seat limit, linked courses, and teachers.',
+          templateId: 'batch-form-tpl',
+        });
+        const body = document.getElementById('shared-modal-body');
+        const form = body.querySelector('form');
+        form.action = btn.dataset.editUrl;
+
+        body.querySelector('input[name="name"]').value = btn.dataset.batchName || '';
+        body.querySelector('input[name="start_date"]').value = btn.dataset.batchStartDate || '';
+
+        const enrolled = parseInt(btn.dataset.batchEnrolled || '0', 10) || 0;
+        const seatsInput = body.querySelector('input[name="seats"]');
+        seatsInput.value = btn.dataset.batchSeats || '1';
+        seatsInput.min = String(Math.max(1, enrolled));
+
+        const hint = document.getElementById('batch-seats-hint');
+        if (hint && enrolled > 0) {
+          hint.textContent = enrolled + ' student(s) currently enrolled — minimum ' + enrolled + ' seats.';
+          hint.classList.remove('hidden');
+        }
+
+        body.querySelector('input[name="is_active"]').checked = btn.dataset.batchActive === 'true';
+
+        const selectedCourses = new Set(
+          (btn.dataset.batchCourses || '').split(',').map((s) => s.trim()).filter(Boolean)
+        );
+        body.querySelectorAll('input[name="courses"]').forEach(function (cb) {
+          cb.checked = selectedCourses.has(cb.value);
+        });
+
+        const selectedTeachers = new Set(
+          (btn.dataset.batchTeachers || '').split(',').map((s) => s.trim()).filter(Boolean)
+        );
+        body.querySelectorAll('input[name="teachers"]').forEach(function (cb) {
+          cb.checked = selectedTeachers.has(cb.value);
+        });
+
+        document.getElementById('batch-modal-submit').textContent = 'Save Changes';
+        bindFormValidation(form);
+      },
+    };
+
+    window.BatchRemoveUI = {
+      open: function (btn) {
+        const name = btn.dataset.batchName;
+        const canDelete = btn.dataset.canDelete === 'true';
+        const isActive = btn.dataset.batchActive === 'true';
+
+        AppModal.open({
+          title: canDelete ? 'Delete ' + name : 'Cannot Delete ' + name,
+          subtitle: canDelete
+            ? 'This batch has no linked history and can be permanently removed.'
+            : 'History protection keeps linked batches intact.',
+          templateId: 'batch-remove-tpl',
+        });
+
+        const confirmBox = document.getElementById('batch-remove-confirm-box');
+        const confirmText = document.getElementById('batch-remove-confirm-text');
+        const blockedBox = document.getElementById('batch-remove-blocked-box');
+        const depList = document.getElementById('batch-remove-dep-list');
+        const deactivateHint = document.getElementById('batch-remove-deactivate-hint');
+        const deleteForm = document.getElementById('batch-delete-form');
+        const deactivateForm = document.getElementById('batch-deactivate-form');
+
+        if (canDelete) {
+          confirmBox.classList.remove('hidden');
+          confirmText.textContent = 'Are you sure you want to permanently delete "' + name + '"? This action cannot be undone.';
+          deleteForm.action = btn.dataset.deleteUrl;
+          deleteForm.classList.remove('hidden');
+        } else {
+          blockedBox.classList.remove('hidden');
+          const items = [
+            ['enrollments', 'enrollment(s)'],
+            ['tasks', 'task(s)'],
+            ['resources', 'resource(s)'],
+            ['subjects', 'subject assignment(s)'],
+            ['students', 'student profile batch link(s)'],
+          ];
+          depList.innerHTML = '';
+          items.forEach(function ([key, label]) {
+            const count = parseInt(btn.dataset['dep' + key.charAt(0).toUpperCase() + key.slice(1)] || '0', 10) || 0;
+            if (count > 0) {
+              const li = document.createElement('li');
+              li.textContent = count + ' ' + label;
+              depList.appendChild(li);
+            }
+          });
+
+          if (isActive) {
+            deactivateHint.textContent = 'You can deactivate this batch instead so it stops accepting new enrollments while preserving all history.';
+            deactivateForm.action = btn.dataset.deactivateUrl;
+            deactivateForm.classList.remove('hidden');
+          } else {
+            deactivateHint.textContent = 'This batch is already inactive and cannot receive new enrollments.';
+          }
+        }
+      },
+    };
+  })();
+</script>
 {% endblock %}

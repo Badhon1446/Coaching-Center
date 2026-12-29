@@ -134,6 +134,8 @@
                 {% elif item.enrollment.status == 'rejected' %}
                   {% include 'components/badge.html' with label='Rejected' variant='red' icon='fa-solid fa-circle-xmark' %}
                 {% endif %}
+              {% elif item.has_only_inactive_batches %}
+                {% include 'components/badge.html' with label='No Active Batch' variant='slate' icon='fa-solid fa-circle-pause' %}
               {% else %}
                 <form method="POST" action="{% url 'student:enroll_course' item.course.slug %}">
                   {% csrf_token %}

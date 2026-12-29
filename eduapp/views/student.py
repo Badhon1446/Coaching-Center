@@ -4,7 +4,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
 from eduapp.form import TaskSubmissionForm
-from eduapp.models import Course, Enrollment, Resource, Result, Task, TaskIssu, TaskSubmissions
+from eduapp.models import Batch, Course, Enrollment, Resource, Result, Task, TaskIssu, TaskSubmissions
 from eduapp.views.decorators import enrolled_required, student_required
 
 
@@ -52,11 +52,16 @@ def student_dashboard(request):
         })
     else:
         enrollment_by_course = {e.course_id: e for e in enrollments}
-        courses = Course.objects.filter(is_published=True).order_by('-created_at')[:6]
-        context['course_cards'] = [
-            {'course': c, 'enrollment': enrollment_by_course.get(c.id)}
-            for c in courses
-        ]
+        courses = Course.objects.filter(is_published=True).prefetch_related('batch').order_by('-created_at')[:6]
+        course_cards = []
+        for c in courses:
+            batches = list(c.batch.all())
+            course_cards.append({
+                'course': c,
+                'enrollment': enrollment_by_course.get(c.id),
+                'has_only_inactive_batches': bool(batches) and not any(b.is_active for b in batches),
+            })
+        context['course_cards'] = course_cards
 
     return render(request, 'student/dashboard.html', context)
 
@@ -224,7 +229,14 @@ def enroll_catalog(request):
         e.course_id: e
         for e in Enrollment.objects.filter(student=request.user).select_related('course', 'batch')
     }
-    course_rows = [{'course': c, 'enrollment': enrollments.get(c.id)} for c in courses]
+    course_rows = []
+    for c in courses:
+        batches = list(c.batch.all())
+        course_rows.append({
+            'course': c,
+            'enrollment': enrollments.get(c.id),
+            'has_only_inactive_batches': bool(batches) and not any(b.is_active for b in batches),
+        })
     return render(request, 'student/enroll.html', {
         'course_rows': course_rows,
     })
@@ -234,6 +246,24 @@ def enroll_catalog(request):
 @require_POST
 def enroll_course(request, slug):
     course = get_object_or_404(Course, slug=slug, is_published=True)
+
+    raw_batch_id = (request.POST.get('batch_id') or request.POST.get('batch') or '').strip()
+    if raw_batch_id:
+        if not raw_batch_id.isdigit():
+            messages.error(request, 'Invalid batch selected.')
+            return redirect('course_detail', slug=course.slug)
+        batch = Batch.objects.filter(id=int(raw_batch_id)).first()
+        if batch is None or not course.batch.filter(id=batch.id).exists():
+            messages.error(request, 'Selected batch is not available for this course.')
+            return redirect('course_detail', slug=course.slug)
+        if not batch.is_active:
+            messages.error(request, f'{batch.name} is inactive and cannot receive new enrollments.')
+            return redirect('course_detail', slug=course.slug)
+
+    if course.batch.exists() and not course.batch.filter(is_active=True).exists():
+        messages.error(request, f'{course.name} has no active batches open for enrollment.')
+        return redirect('course_detail', slug=course.slug)
+
     enrollment, created = Enrollment.objects.get_or_create(
         student=request.user,
         course=course,

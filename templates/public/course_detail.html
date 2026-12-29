@@ -38,12 +38,16 @@
           <p class="mt-1 text-base font-bold text-slate-900">{{ course.seats }}</p>
         </div>
         <div class="rounded-xl border border-slate-200 bg-slate-50 p-4 sm:col-span-2">
-          <p class="text-xs font-medium text-slate-500">Associated Batches</p>
+          <p class="text-xs font-medium text-slate-500">Associated Active Batches</p>
           <div class="mt-1.5 flex flex-wrap gap-2">
-            {% for b in course.batch.all %}
+            {% for b in active_batches %}
               {% include 'components/badge.html' with label=b.name variant='emerald' %}
             {% empty %}
-              <span class="text-sm text-slate-500">Assigned upon approval</span>
+              {% if has_only_inactive_batches %}
+                <span class="text-sm text-amber-700">No active batches open for enrollment</span>
+              {% else %}
+                <span class="text-sm text-slate-500">Assigned upon approval</span>
+              {% endif %}
             {% endfor %}
           </div>
         </div>
@@ -81,6 +85,9 @@
               {% include 'components/badge.html' with label='Enrollment Rejected' variant='red' icon='fa-solid fa-circle-xmark' %}
             {% endif %}
           </div>
+        {% elif has_only_inactive_batches %}
+          <p class="text-sm text-amber-700">Enrollment is currently closed because this course has no active batches.</p>
+          {% include 'components/badge.html' with label='Enrollment Closed' variant='amber' icon='fa-solid fa-circle-pause' %}
         {% else %}
           <p class="text-sm text-slate-500">Submit an enrollment request. Your batch access activates once approved.</p>
           <form method="POST" action="{% url 'student:enroll_course' course.slug %}">

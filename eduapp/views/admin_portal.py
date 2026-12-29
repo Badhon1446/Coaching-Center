@@ -1,3 +1,4 @@
+import datetime
 import json
 import re
 from urllib.parse import urlencode
@@ -10,6 +11,9 @@ from django.db import transaction
 from django.db.models import Count, Prefetch, Q
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.urls import reverse
+from django.utils import timezone
+from django.utils.dateparse import parse_date, parse_datetime
 from django.views.decorators.http import require_POST
 
 from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Task, Teacher
@@ -17,6 +21,8 @@ from eduapp.services.billing import (
     approve_enrollment,
     compute_seat_info,
     get_admissions_last_12_months,
+    get_batch_dependencies,
+    get_batch_enrolled_count,
     get_batch_free_seats_map,
     get_batch_summaries,
     get_seats_chart_data,
@@ -31,6 +37,71 @@ def _parse_non_negative_int(raw_value):
     if not re.fullmatch(r'\d+', text):
         return None
     return int(text)
+
+
+def _parse_positive_int(raw_value):
+    value = _parse_non_negative_int(raw_value)
+    if value is None or value <= 0:
+        return None
+    return value
+
+
+def _parse_batch_start_date(raw_value):
+    text = str(raw_value if raw_value is not None else '').strip()
+    if not text:
+        return None
+    dt = parse_datetime(text)
+    if dt is not None:
+        return timezone.make_aware(dt) if timezone.is_naive(dt) else dt
+    d = parse_date(text)
+    if d is not None:
+        return timezone.make_aware(datetime.datetime.combine(d, datetime.time(0, 0)))
+    return None
+
+
+def _batches_redirect(tab=None):
+    url = reverse('manage:batches')
+    if tab == 'inactive':
+        return redirect(f'{url}?tab=inactive')
+    return redirect(url)
+
+
+def _validate_batch_payload(request):
+    name = (request.POST.get('name') or '').strip()
+    if not name:
+        return None, 'Batch name is required.'
+    if len(name) > 150:
+        return None, 'Batch name must be at most 150 characters.'
+
+    start_date = _parse_batch_start_date(request.POST.get('start_date'))
+    if start_date is None:
+        return None, 'Please enter a valid start date.'
+
+    raw_seats = request.POST.get('seats')
+    if raw_seats is None:
+        raw_seats = request.POST.get('seat')
+    seat = _parse_positive_int(raw_seats)
+    if seat is None:
+        return None, 'Seats must be a whole number greater than 0.'
+
+    is_active = request.POST.get('is_active') in ('on', 'true', '1', 'yes')
+
+    course_ids = [int(cid) for cid in request.POST.getlist('courses') if str(cid).isdigit()]
+    courses = list(Course.objects.filter(id__in=course_ids))
+    if not courses:
+        return None, 'Select at least one course for the batch.'
+
+    teacher_ids = [int(tid) for tid in request.POST.getlist('teachers') if str(tid).isdigit()]
+    teachers = list(Teacher.objects.filter(id__in=teacher_ids))
+
+    return {
+        'name': name,
+        'start_date': start_date,
+        'seat': seat,
+        'is_active': is_active,
+        'courses': courses,
+        'teachers': teachers,
+    }, None
 
 
 def _is_ajax(request):
@@ -59,15 +130,139 @@ def admin_dashboard(request):
 
 @admin_required
 def batches_list(request):
-    batch_rows = get_batch_summaries()
-    full_count = sum(1 for row in batch_rows if row['is_full'])
-    nearly_full_count = sum(1 for row in batch_rows if row['is_nearly_full'])
+    tab = (request.GET.get('tab') or 'active').strip().lower()
+    if tab not in ('active', 'inactive'):
+        tab = 'active'
+
+    all_rows = get_batch_summaries()
+    active_rows = [row for row in all_rows if row['batch'].is_active]
+    inactive_rows = [row for row in all_rows if not row['batch'].is_active]
+    batch_rows = active_rows if tab == 'active' else inactive_rows
+
+    full_count = sum(1 for row in active_rows if row['is_full'])
+    nearly_full_count = sum(1 for row in active_rows if row['is_nearly_full'])
+
+    courses = Course.objects.order_by('name', 'id')
+    teachers = Teacher.objects.select_related('user').order_by('user__name', 'id')
 
     return render(request, 'admin_portal/batches.html', {
+        'tab': tab,
         'batch_rows': batch_rows,
+        'active_count': len(active_rows),
+        'inactive_count': len(inactive_rows),
         'full_count': full_count,
         'nearly_full_count': nearly_full_count,
+        'courses': courses,
+        'teachers': teachers,
     })
+
+
+@admin_required
+@require_POST
+def batch_add(request):
+    payload, error = _validate_batch_payload(request)
+    if error:
+        messages.error(request, error)
+        return _batches_redirect(request.POST.get('tab'))
+
+    with transaction.atomic():
+        batch = Batch.objects.create(
+            name=payload['name'],
+            start_date=payload['start_date'],
+            seat=payload['seat'],
+            is_active=payload['is_active'],
+        )
+        batch.course_set.set(payload['courses'])
+        if payload['teachers']:
+            batch.assign_teacher.set(payload['teachers'])
+
+    messages.success(request, f'Created batch "{batch.name}".')
+    return _batches_redirect('active' if batch.is_active else 'inactive')
+
+
+@admin_required
+@require_POST
+def batch_edit(request, batch_id):
+    tab = (request.POST.get('tab') or '').strip().lower()
+    payload, error = _validate_batch_payload(request)
+    if error:
+        messages.error(request, error)
+        return _batches_redirect(tab)
+
+    with transaction.atomic():
+        batch = get_object_or_404(Batch.objects.select_for_update(), id=batch_id)
+        enrolled_count = get_batch_enrolled_count(batch)
+        if payload['seat'] < enrolled_count:
+            messages.error(
+                request,
+                f'Seats cannot be set below the current enrolled count ({enrolled_count}).',
+            )
+            return _batches_redirect(tab)
+
+        batch.name = payload['name']
+        batch.start_date = payload['start_date']
+        batch.seat = payload['seat']
+        batch.is_active = payload['is_active']
+        batch.save(update_fields=['name', 'start_date', 'seat', 'is_active'])
+        batch.course_set.set(payload['courses'])
+        batch.assign_teacher.set(payload['teachers'])
+
+    messages.success(request, f'Updated batch "{batch.name}".')
+    return _batches_redirect('active' if batch.is_active else 'inactive')
+
+
+@admin_required
+@require_POST
+def batch_delete(request, batch_id):
+    tab = (request.POST.get('tab') or '').strip().lower()
+    with transaction.atomic():
+        batch = get_object_or_404(Batch.objects.select_for_update(), id=batch_id)
+        deps = get_batch_dependencies(batch)
+        if any(deps.values()):
+            parts = []
+            if deps['enrollments']:
+                parts.append(f"{deps['enrollments']} enrollment(s)")
+            if deps['tasks']:
+                parts.append(f"{deps['tasks']} task(s)")
+            if deps['resources']:
+                parts.append(f"{deps['resources']} resource(s)")
+            if deps['subjects']:
+                parts.append(f"{deps['subjects']} subject assignment(s)")
+            if deps['students']:
+                parts.append(f"{deps['students']} student link(s)")
+            summary = ', '.join(parts)
+            messages.error(
+                request,
+                f'Cannot delete "{batch.name}" because it has linked history ({summary}). Deactivate it instead.',
+            )
+            return _batches_redirect(tab or ('active' if batch.is_active else 'inactive'))
+
+        batch_name = batch.name
+        was_active = batch.is_active
+        batch.delete()
+
+    messages.success(request, f'Deleted batch "{batch_name}".')
+    return _batches_redirect(tab or ('active' if was_active else 'inactive'))
+
+
+@admin_required
+@require_POST
+def batch_toggle_active(request, batch_id):
+    tab = (request.POST.get('tab') or '').strip().lower()
+    batch = get_object_or_404(Batch, id=batch_id)
+    requested_action = (request.POST.get('action') or '').strip().lower()
+    if requested_action == 'deactivate':
+        target = False
+    elif requested_action in ('activate', 'reactivate'):
+        target = True
+    else:
+        target = not batch.is_active
+
+    batch.is_active = target
+    batch.save(update_fields=['is_active'])
+    state = 'reactivated' if batch.is_active else 'deactivated'
+    messages.success(request, f'Batch "{batch.name}" has been {state}.')
+    return _batches_redirect(tab or ('active' if batch.is_active else 'inactive'))
 
 
 @admin_required
@@ -129,7 +324,10 @@ def enrollments_list(request):
     if tab == Enrollment.Status.PENDING:
         free_seats_map = get_batch_free_seats_map()
         for enrollment in enrollments:
-            course_batches = sorted(enrollment.course.batch.all(), key=lambda b: (b.name, b.id))
+            course_batches = sorted(
+                [b for b in enrollment.course.batch.all() if b.is_active],
+                key=lambda b: (b.name, b.id),
+            )
             batch_options = []
             selected_batch_id = None
             for batch in course_batches:

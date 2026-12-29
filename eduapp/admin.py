@@ -42,7 +42,9 @@ class EnrollmentAdmin(admin.ModelAdmin):
     def approve_enrollments(self, request, queryset):
         updated = 0
         for enrollment in queryset.select_related('student', 'course', 'batch'):
-            batch = enrollment.batch or enrollment.course.batch.first()
+            batch = enrollment.batch or enrollment.course.batch.filter(is_active=True).first()
+            if not batch or not batch.is_active:
+                continue
             enrollment.batch = batch
             enrollment.status = Enrollment.Status.APPROVED
             if not enrollment.approved_at:
@@ -59,7 +61,9 @@ class EnrollmentAdmin(admin.ModelAdmin):
             if not obj.approved_at:
                 obj.approved_at = timezone.now()
             if not obj.batch:
-                obj.batch = obj.course.batch.first()
+                obj.batch = obj.course.batch.filter(is_active=True).first()
+            if obj.batch and not obj.batch.is_active:
+                raise ValueError(f'{obj.batch.name} is inactive and cannot receive new enrollments.')
             if obj.batch and obj.student.batch_id != obj.batch.id:
                 obj.student.batch = obj.batch
                 obj.student.save(update_fields=['batch'])
