@@ -35,9 +35,14 @@ Branch: `feature/admin-portal`
 - **Step 8C: Footer on all admin pages**
   - Added the admin footer in `templates/layouts/admin.html` inside the content column, anchored to the bottom on short pages, with `© {year} SUN-DIAL Coaching Center · Admin Panel` and a `Public Home` link.
   - Added `AdminFooterTests` in `eduapp/tests/test_admin_portal.py`.
+- **Step 9: Invoices**
+  - Added `Invoice` model (`Unpaid`, `Partial`, `Paid`, unique per `(enrollment, billing_month)`) with migration `0016_invoice.py` and registered `InvoiceAdmin` in `eduapp/admin.py`.
+  - Added `generate_monthly_invoices` in `eduapp/services/billing.py` to generate monthly tuition invoices idempotently for active approved enrollments without altering past invoices when fees change.
+  - Added `payments_list`, `generate_invoices`, `manage:payments` sidebar link, and `templates/admin_portal/payments.html` with `"Generate this month's invoices"`, filters, and totals.
+  - Added `AdminInvoicesTests` in `eduapp/tests/test_admin_portal.py`.
 
 ## Next Step
-- **Step 9: Invoices** (models, billing service, "Generate this month's invoices", invoice list on the Payments page).
+- **Step 10: Payments** (entry, recent list, void).
 
 ## Important Decisions
 - `BlogPostViewSet` and `BlogCommentViewSet` filter drafts out in `get_queryset()` so non-owners receive `404` on hidden drafts rather than leaking existence.
@@ -53,3 +58,4 @@ Branch: `feature/admin-portal`
 - Money charts (income and Paid/Partial/Unpaid) and due columns are deferred to Step 12 ("Money everywhere").
 - Batch removal checks `Enrollment`, `Task`, `Resource`, `BatchSubject`, and `AuthUser.batch` links on the server inside `transaction.atomic()`; linked batches cannot be deleted and instead offer deactivation (`is_active=False`), while inactive batches reject enrollments everywhere (public enroll, approval service, and Django admin).
 - Teacher removal deletes only the `Teacher` profile (keeping `AuthUser`) when `BatchSubject`, `Task`, `Result`, and `BlogPost` counts are all 0; otherwise sets `Teacher.is_active=False` and clears batch assignments while preserving all history. Inactive teachers are blocked via `AuthUser.is_teacher` and excluded from dashboard counts and assign lists.
+- `Invoice` snapshots `course.price` at generation time (`due_date` 10th of `billing_month`, 0-fee invoices marked `Paid` immediately) and enforces a unique constraint on `(enrollment, billing_month)` so `"Generate this month's invoices"` is idempotent.

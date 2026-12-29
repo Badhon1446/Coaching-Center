@@ -2,10 +2,11 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Course, Enrollment, Resource, Result, Subject, Task, Teacher
+from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Course, Enrollment, Invoice, Resource, Result, Subject, Task, Teacher
 from eduapp.services.billing import (
     compute_seat_info,
     current_dhaka_month,
+    generate_monthly_invoices,
     get_admissions_last_12_months,
     get_batch_summaries,
     get_seats_chart_data,
@@ -1339,6 +1340,7 @@ class AdminFooterTests(TestCase):
             reverse('manage:students'),
             reverse('manage:teachers'),
             reverse('manage:courses'),
+            reverse('manage:payments'),
         ]
         for url in urls:
             with self.subTest(url=url):
@@ -1347,3 +1349,145 @@ class AdminFooterTests(TestCase):
                 self.assertContains(resp, f'{year} SUN-DIAL Coaching Center')
                 self.assertContains(resp, 'Admin Panel')
                 self.assertContains(resp, 'Public Home')
+
+
+class AdminInvoicesTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.batch = Batch.objects.create(
+            name='Billing Batch',
+            start_date=timezone.now(),
+            seat=30,
+            is_active=True,
+        )
+        self.course_paid = Course.objects.create(
+            name='Physics HSC', seats=30, short_description='Physics', price=2500, is_published=True,
+        )
+        self.course_free = Course.objects.create(
+            name='Orientation Seminar', seats=30, short_description='Free', price=0, is_published=True,
+        )
+        self.course_paid.batch.add(self.batch)
+        self.course_free.batch.add(self.batch)
+
+        self.stu_active = AuthUser.objects.create_user(
+            email='active.stu@example.com', password=PASSWORD, name='Active Student', phone='01711111111',
+        )
+        self.stu_pending = AuthUser.objects.create_user(
+            email='pending.stu@example.com', password=PASSWORD, name='Pending Student',
+        )
+        self.stu_inactive = AuthUser.objects.create_user(
+            email='inactive.stu@example.com', password=PASSWORD, name='Inactive Student', is_active=False,
+        )
+
+        self.enr_active = Enrollment.objects.create(
+            student=self.stu_active,
+            course=self.course_paid,
+            batch=self.batch,
+            status=Enrollment.Status.APPROVED,
+            approved_at=timezone.now(),
+        )
+        self.enr_free = Enrollment.objects.create(
+            student=self.stu_active,
+            course=self.course_free,
+            batch=self.batch,
+            status=Enrollment.Status.APPROVED,
+            approved_at=timezone.now(),
+        )
+        Enrollment.objects.create(
+            student=self.stu_pending,
+            course=self.course_paid,
+            batch=self.batch,
+            status=Enrollment.Status.PENDING,
+        )
+        Enrollment.objects.create(
+            student=self.stu_inactive,
+            course=self.course_paid,
+            batch=self.batch,
+            status=Enrollment.Status.APPROVED,
+            approved_at=timezone.now(),
+        )
+
+    def test_non_superuser_blocked_from_payments_and_generation(self):
+        self.client.force_login(self.stu_active)
+        self.assertRedirects(
+            self.client.get(reverse('manage:payments')),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        resp = self.client.post(reverse('manage:generate_invoices'))
+        self.assertRedirects(resp, reverse('dashboard'), fetch_redirect_response=False)
+        self.assertEqual(Invoice.objects.count(), 0)
+
+        self.client.force_login(self.superuser)
+        self.assertEqual(self.client.get(reverse('manage:generate_invoices')).status_code, 405)
+
+    def test_generate_monthly_invoices_idempotent_and_snapshots_course_price(self):
+        self.client.force_login(self.superuser)
+        this_month = current_dhaka_month()
+
+        resp = self.client.post(reverse('manage:generate_invoices'), follow=True)
+        self.assertContains(resp, 'Generated 2 invoice(s)')
+        self.assertEqual(Invoice.objects.count(), 2)
+
+        inv_paid = Invoice.objects.get(enrollment=self.enr_active, billing_month=this_month)
+        self.assertEqual(inv_paid.amount, 2500)
+        self.assertEqual(inv_paid.paid_amount, 0)
+        self.assertEqual(inv_paid.due_amount, 2500)
+        self.assertEqual(inv_paid.status, Invoice.Status.UNPAID)
+        self.assertEqual(inv_paid.batch, self.batch)
+
+        inv_free = Invoice.objects.get(enrollment=self.enr_free, billing_month=this_month)
+        self.assertEqual(inv_free.amount, 0)
+        self.assertEqual(inv_free.status, Invoice.Status.PAID)
+
+        # Updating course price does not alter existing invoice, and re-running is idempotent
+        self.course_paid.price = 3000
+        self.course_paid.save(update_fields=['price'])
+
+        resp2 = self.client.post(reverse('manage:generate_invoices'), follow=True)
+        self.assertContains(resp2, 'No new invoices generated')
+        self.assertEqual(Invoice.objects.count(), 2)
+        inv_paid.refresh_from_db()
+        self.assertEqual(inv_paid.amount, 2500)
+
+        # Approving another student later and generating again creates only the missing invoice
+        new_stu = AuthUser.objects.create_user(email='late@example.com', password=PASSWORD, name='Late Joiner')
+        Enrollment.objects.create(
+            student=new_stu, course=self.course_paid, batch=self.batch,
+            status=Enrollment.Status.APPROVED, approved_at=timezone.now(),
+        )
+        res = generate_monthly_invoices(month=this_month)
+        self.assertEqual(res['created'], 1)
+        self.assertEqual(res['skipped'], 2)
+        self.assertEqual(Invoice.objects.count(), 3)
+
+        # Generating for a month prior to approved_at skips enrollments approved later
+        prev_month = shift_month(this_month, -1)
+        prev_res = generate_monthly_invoices(month=prev_month)
+        self.assertEqual(prev_res['created'], 0)
+
+    def test_payments_page_lists_and_filters_invoices(self):
+        self.client.force_login(self.superuser)
+        self.client.post(reverse('manage:generate_invoices'))
+
+        page = self.client.get(reverse('manage:payments'))
+        self.assertEqual(page.status_code, 200)
+        self.assertContains(page, "Generate this month's invoices")
+        self.assertContains(page, 'Active Student')
+        self.assertContains(page, 'Physics HSC')
+        self.assertEqual(page.context['total_billed'], 2500)
+        self.assertEqual(page.context['total_paid'], 0)
+        self.assertEqual(page.context['total_due'], 2500)
+
+        unpaid_page = self.client.get(reverse('manage:payments') + '?status=unpaid')
+        self.assertEqual(unpaid_page.context['page_obj'].paginator.count, 1)
+        paid_page = self.client.get(reverse('manage:payments') + '?status=paid')
+        self.assertEqual(paid_page.context['page_obj'].paginator.count, 1)
+
+        month_str = current_dhaka_month().strftime('%Y-%m')
+        month_page = self.client.get(reverse('manage:payments') + f'?month={month_str}&q=Physics')
+        self.assertEqual(month_page.context['page_obj'].paginator.count, 1)

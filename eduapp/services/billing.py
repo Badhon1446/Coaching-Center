@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Enrollment, Resource, Result, Task
+from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Enrollment, Invoice, Resource, Result, Task
 
 DHAKA_TZ = ZoneInfo('Asia/Dhaka')
 
@@ -278,4 +278,60 @@ def get_admissions_last_12_months():
         'labels': labels,
         'values': values,
         'has_data': any(v > 0 for v in values),
+    }
+
+
+def generate_monthly_invoices(month=None):
+    """Create monthly fee invoices idempotently for all active approved enrollments."""
+    target_month = (month or current_dhaka_month()).replace(day=1)
+    due_date = target_month.replace(day=10)
+
+    with transaction.atomic():
+        approved_enrollments = list(
+            Enrollment.objects.filter(
+                status=Enrollment.Status.APPROVED,
+                student__is_active=True,
+            )
+            .select_related('student', 'course', 'batch')
+            .order_by('id')
+        )
+        existing_ids = set(
+            Invoice.objects.filter(billing_month=target_month)
+            .values_list('enrollment_id', flat=True)
+        )
+
+        to_create = []
+        skipped = 0
+        for enrollment in approved_enrollments:
+            if enrollment.id in existing_ids:
+                skipped += 1
+                continue
+            if enrollment.approved_at is not None:
+                approved_month = timezone.localtime(enrollment.approved_at, DHAKA_TZ).date().replace(day=1)
+                if approved_month > target_month:
+                    continue
+
+            amount = max(0, int(enrollment.course.price or 0))
+            status = Invoice.Status.PAID if amount == 0 else Invoice.Status.UNPAID
+            to_create.append(
+                Invoice(
+                    student=enrollment.student,
+                    enrollment=enrollment,
+                    course=enrollment.course,
+                    batch=enrollment.batch,
+                    billing_month=target_month,
+                    amount=amount,
+                    paid_amount=0,
+                    status=status,
+                    due_date=due_date,
+                )
+            )
+
+        if to_create:
+            Invoice.objects.bulk_create(to_create)
+
+    return {
+        'created': len(to_create),
+        'skipped': skipped,
+        'month': target_month,
     }

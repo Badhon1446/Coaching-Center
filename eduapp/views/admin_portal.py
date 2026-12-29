@@ -8,7 +8,7 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.core.validators import validate_email
 from django.db import transaction
-from django.db.models import Count, Prefetch, Q
+from django.db.models import Count, Prefetch, Q, Sum
 from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -16,10 +16,12 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from django.views.decorators.http import require_POST
 
-from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Course, Enrollment, Result, Task, Teacher
+from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Course, Enrollment, Invoice, Result, Task, Teacher
 from eduapp.services.billing import (
     approve_enrollment,
     compute_seat_info,
+    current_dhaka_month,
+    generate_monthly_invoices,
     get_admissions_last_12_months,
     get_batch_dependencies,
     get_batch_enrolled_count,
@@ -911,3 +913,104 @@ def teacher_toggle_batch(request, teacher_id, batch_id):
 
     messages.success(request, message)
     return redirect('manage:teachers')
+
+
+def _parse_month_param(raw_value):
+    text = str(raw_value if raw_value is not None else '').strip()
+    if not re.fullmatch(r'\d{4}-\d{2}', text):
+        return None
+    year, month = int(text[:4]), int(text[5:7])
+    if month < 1 or month > 12:
+        return None
+    return datetime.date(year, month, 1)
+
+
+@admin_required
+def payments_list(request):
+    this_month = current_dhaka_month()
+    search_query = (request.GET.get('q') or '').strip()
+    status_filter = (request.GET.get('status') or 'all').strip().lower()
+    if status_filter not in ('all', Invoice.Status.UNPAID, Invoice.Status.PARTIAL, Invoice.Status.PAID):
+        status_filter = 'all'
+
+    raw_month = (request.GET.get('month') or '').strip()
+    selected_month = _parse_month_param(raw_month)
+
+    invoices_qs = (
+        Invoice.objects.select_related('student', 'course', 'batch', 'enrollment')
+        .order_by('-billing_month', 'student__name', 'id')
+    )
+    if selected_month is not None:
+        invoices_qs = invoices_qs.filter(billing_month=selected_month)
+    if status_filter != 'all':
+        invoices_qs = invoices_qs.filter(status=status_filter)
+    if search_query:
+        invoices_qs = invoices_qs.filter(
+            Q(student__name__icontains=search_query)
+            | Q(student__email__icontains=search_query)
+            | Q(student__phone__icontains=search_query)
+            | Q(course__name__icontains=search_query)
+        )
+
+    agg = invoices_qs.aggregate(
+        total_billed=Sum('amount'),
+        total_paid=Sum('paid_amount'),
+    )
+    total_billed = agg['total_billed'] or 0
+    total_paid = agg['total_paid'] or 0
+    total_due = max(0, total_billed - total_paid)
+
+    paginator = Paginator(invoices_qs, 25)
+    page_obj = paginator.get_page(request.GET.get('page'))
+
+    distinct_months = list(Invoice.objects.dates('billing_month', 'month', order='DESC'))
+    if this_month not in distinct_months:
+        distinct_months.insert(0, this_month)
+        distinct_months.sort(reverse=True)
+
+    params = {}
+    if search_query:
+        params['q'] = search_query
+    if status_filter != 'all':
+        params['status'] = status_filter
+    if selected_month is not None:
+        params['month'] = selected_month.strftime('%Y-%m')
+
+    return render(request, 'admin_portal/payments.html', {
+        'page_obj': page_obj,
+        'this_month': this_month,
+        'month_options': distinct_months,
+        'selected_month': selected_month.strftime('%Y-%m') if selected_month else '',
+        'status_filter': status_filter,
+        'search_query': search_query,
+        'query_params': urlencode(params),
+        'total_billed': total_billed,
+        'total_paid': total_paid,
+        'total_due': total_due,
+    })
+
+
+@admin_required
+@require_POST
+def generate_invoices(request):
+    raw_month = (request.POST.get('month') or '').strip()
+    target_month = None
+    if raw_month:
+        target_month = _parse_month_param(raw_month)
+        if target_month is None:
+            messages.error(request, 'Invalid billing month format.')
+            return redirect('manage:payments')
+
+    result = generate_monthly_invoices(month=target_month)
+    month_label = result['month'].strftime('%B %Y')
+    if result['created'] > 0:
+        messages.success(
+            request,
+            f"Generated {result['created']} invoice(s) for {month_label} ({result['skipped']} already existed).",
+        )
+    else:
+        messages.info(
+            request,
+            f"No new invoices generated for {month_label} ({result['skipped']} already existed).",
+        )
+    return redirect('manage:payments')

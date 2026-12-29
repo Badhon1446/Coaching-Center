@@ -1,0 +1,155 @@
+{% extends 'layouts/admin.html' %}
+
+{% block page_title %}Payments{% endblock %}
+
+{% block admin_content %}
+  <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <div>
+      <h2 class="text-2xl font-bold text-slate-900">Payments &amp; Invoices</h2>
+      <p class="mt-1 text-sm text-slate-500">Generate monthly tuition invoices for approved enrollments and track invoice status.</p>
+    </div>
+
+    <form method="post" action="{% url 'manage:generate_invoices' %}">
+      {% csrf_token %}
+      <button type="submit" class="sd-btn-primary min-h-[40px]">
+        <i class="fa-solid fa-file-circle-plus"></i>
+        <span>Generate this month's invoices</span>
+      </button>
+    </form>
+  </div>
+
+  <div class="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Billed ({{ page_obj.paginator.count }} invoice{{ page_obj.paginator.count|pluralize }})</p>
+      <p class="mt-1.5 text-2xl font-bold text-slate-900">৳{{ total_billed }}</p>
+    </div>
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Collected</p>
+      <p class="mt-1.5 text-2xl font-bold text-emerald-700">৳{{ total_paid }}</p>
+    </div>
+    <div class="rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+      <p class="text-xs font-semibold uppercase tracking-wide text-slate-500">Outstanding Due</p>
+      <p class="mt-1.5 text-2xl font-bold {% if total_due > 0 %}text-red-600{% else %}text-slate-900{% endif %}">৳{{ total_due }}</p>
+    </div>
+  </div>
+
+  <form method="get" action="{% url 'manage:payments' %}" class="mb-6 rounded-2xl border border-slate-200 bg-white p-4 shadow-sm">
+    <div class="grid grid-cols-1 gap-3 sm:grid-cols-12 sm:items-end">
+      <div class="sm:col-span-4">
+        <label for="id_invoice_q" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Search</label>
+        <input
+          id="id_invoice_q"
+          type="text"
+          name="q"
+          value="{{ search_query }}"
+          placeholder="Student name, email, phone, or course..."
+          class="sd-input min-h-[40px]"
+        />
+      </div>
+
+      <div class="sm:col-span-3">
+        <label for="id_invoice_month" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Month</label>
+        <select id="id_invoice_month" name="month" class="sd-input min-h-[40px]">
+          <option value="">All months</option>
+          {% for m in month_options %}
+            {% with ym=m|date:'Y-m' %}
+              <option value="{{ ym }}" {% if selected_month == ym %}selected{% endif %}>
+                {{ m|date:'F Y' }}{% if m == this_month %} (Current){% endif %}
+              </option>
+            {% endwith %}
+          {% endfor %}
+        </select>
+      </div>
+
+      <div class="sm:col-span-2">
+        <label for="id_invoice_status" class="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500">Status</label>
+        <select id="id_invoice_status" name="status" class="sd-input min-h-[40px]">
+          <option value="all" {% if status_filter == 'all' %}selected{% endif %}>All</option>
+          <option value="unpaid" {% if status_filter == 'unpaid' %}selected{% endif %}>Unpaid</option>
+          <option value="partial" {% if status_filter == 'partial' %}selected{% endif %}>Partial</option>
+          <option value="paid" {% if status_filter == 'paid' %}selected{% endif %}>Paid</option>
+        </select>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-2 sm:col-span-3 sm:justify-end">
+        <button type="submit" class="sd-btn-primary min-h-[40px]">
+          <i class="fa-solid fa-magnifying-glass"></i>
+          <span>Filter</span>
+        </button>
+        {% if search_query or selected_month or status_filter != 'all' %}
+          <a href="{% url 'manage:payments' %}" class="sd-btn-secondary min-h-[40px]">Reset</a>
+        {% endif %}
+      </div>
+    </div>
+  </form>
+
+  {% if page_obj.object_list %}
+    <div class="rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden">
+      <div class="overflow-x-auto">
+        <table class="min-w-full divide-y divide-slate-200 text-left text-sm">
+          <thead class="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="px-5 py-3.5">Invoice</th>
+              <th class="px-5 py-3.5">Student</th>
+              <th class="px-5 py-3.5">Course &amp; Batch</th>
+              <th class="px-5 py-3.5">Fee</th>
+              <th class="px-5 py-3.5">Paid</th>
+              <th class="px-5 py-3.5">Due</th>
+              <th class="px-5 py-3.5">Status</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100 bg-white">
+            {% for inv in page_obj %}
+              <tr class="hover:bg-slate-50/70">
+                <td class="px-5 py-4 align-top whitespace-nowrap">
+                  <div class="font-semibold text-slate-900">{{ inv.billing_month|date:'M Y' }}</div>
+                  <div class="text-xs text-slate-400">#INV-{{ inv.id }}</div>
+                  {% if inv.due_date %}
+                    <div class="mt-0.5 text-[11px] text-slate-400">Due {{ inv.due_date|date:'d M' }}</div>
+                  {% endif %}
+                </td>
+
+                <td class="px-5 py-4 align-top">
+                  <div class="font-semibold text-slate-900">{{ inv.student.name }}</div>
+                  <div class="text-xs text-slate-400">{{ inv.student.email }}</div>
+                  {% if inv.student.phone %}
+                    <div class="text-xs text-slate-500">{{ inv.student.phone }}</div>
+                  {% endif %}
+                </td>
+
+                <td class="px-5 py-4 align-top">
+                  <div class="font-medium text-slate-800">{{ inv.course.name }}</div>
+                  <div class="mt-1">
+                    {% if inv.batch %}
+                      {% include 'components/badge.html' with label=inv.batch.name variant='slate' %}
+                    {% else %}
+                      <span class="text-xs text-slate-400">No batch</span>
+                    {% endif %}
+                  </div>
+                </td>
+
+                <td class="px-5 py-4 align-top font-semibold text-slate-900 whitespace-nowrap">৳{{ inv.amount }}</td>
+                <td class="px-5 py-4 align-top font-semibold text-emerald-700 whitespace-nowrap">৳{{ inv.paid_amount }}</td>
+                <td class="px-5 py-4 align-top font-semibold {% if inv.due_amount > 0 %}text-red-600{% else %}text-slate-500{% endif %} whitespace-nowrap">৳{{ inv.due_amount }}</td>
+
+                <td class="px-5 py-4 align-top whitespace-nowrap">
+                  {% if inv.status == 'paid' %}
+                    {% include 'components/badge.html' with label='Paid' variant='emerald' icon='fa-solid fa-circle-check' %}
+                  {% elif inv.status == 'partial' %}
+                    {% include 'components/badge.html' with label='Partial' variant='amber' icon='fa-solid fa-circle-half-stroke' %}
+                  {% else %}
+                    {% include 'components/badge.html' with label='Unpaid' variant='red' icon='fa-solid fa-clock' %}
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    {% include 'components/pagination.html' with page_obj=page_obj query_params=query_params %}
+  {% else %}
+    {% include 'components/empty_state.html' with icon='fa-solid fa-file-invoice-dollar' title='No invoices found' description='Click "Generate this month\'s invoices" to create monthly fee invoices for all approved enrollments.' %}
+  {% endif %}
+{% endblock %}

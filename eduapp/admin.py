@@ -1,6 +1,6 @@
 from django.contrib import admin
 from django.utils import timezone
-from .models import Subject,Teacher, Batch,Task,Course,Enrollment,AuthUser,BatchSubject,Result,TaskIssu,TaskSubmissions,Resource,BlogCategory,BlogComment,BlogLike,BlogPost
+from .models import Subject,Teacher, Batch,Task,Course,Enrollment,AuthUser,BatchSubject,Result,TaskIssu,TaskSubmissions,Resource,BlogCategory,BlogComment,BlogLike,BlogPost,Invoice
 # Register your models here.
 
 @admin.register(Subject)
@@ -95,3 +95,10 @@ class BlogPostAdmin(admin.ModelAdmin):
 admin.site.register(BlogLike)
 admin.site.register(BlogComment)
 admin.site.register(BlogCategory)
+
+
+@admin.register(Invoice)
+class InvoiceAdmin(admin.ModelAdmin):
+    list_display = ['id', 'student', 'course', 'batch', 'billing_month', 'amount', 'paid_amount', 'status']
+    list_filter = ['status', 'billing_month']
+    search_fields = ['student__name', 'student__email', 'course__name']

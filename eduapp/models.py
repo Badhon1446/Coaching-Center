@@ -169,6 +169,54 @@ class Enrollment(models.Model):
         ]
         ordering = ['-created_at']
 
+
+class Invoice(models.Model):
+    class Status(models.TextChoices):
+        UNPAID = 'unpaid', 'Unpaid'
+        PARTIAL = 'partial', 'Partial'
+        PAID = 'paid', 'Paid'
+
+    student = models.ForeignKey(AuthUser, on_delete=models.CASCADE, related_name='invoices')
+    enrollment = models.ForeignKey(Enrollment, on_delete=models.CASCADE, related_name='invoices')
+    course = models.ForeignKey(Course, on_delete=models.PROTECT, related_name='invoices')
+    batch = models.ForeignKey(Batch, on_delete=models.SET_NULL, null=True, blank=True, related_name='invoices')
+    billing_month = models.DateField()
+    amount = models.PositiveIntegerField()
+    paid_amount = models.PositiveIntegerField(default=0)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.UNPAID)
+    due_date = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def due_amount(self):
+        return max(0, int(self.amount or 0) - int(self.paid_amount or 0))
+
+    def refresh_status(self, save=True):
+        if self.amount == 0 or self.paid_amount >= self.amount:
+            self.status = self.Status.PAID
+        elif self.paid_amount > 0:
+            self.status = self.Status.PARTIAL
+        else:
+            self.status = self.Status.UNPAID
+        if save and self.pk:
+            self.save(update_fields=['paid_amount', 'status', 'updated_at'])
+        return self.status
+
+    def __str__(self):
+        return f"INV-{self.id or 'new'} | {self.student.name} | {self.course.name} ({self.billing_month:%b %Y})"
+
+    class Meta:
+        db_table = 'Invoice'
+        ordering = ['-billing_month', '-created_at', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['enrollment', 'billing_month'], name='unique_enrollment_month_invoice')
+        ]
+        indexes = [
+            models.Index(fields=['billing_month', 'status']),
+            models.Index(fields=['student', 'billing_month']),
+        ]
+
 class Task(models.Model):
     assign_teacher = models.ForeignKey(Teacher,on_delete=models.CASCADE,related_name='task_teacher')
     title = models.CharField(max_length=300)

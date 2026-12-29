@@ -27,4 +27,6 @@ urlpatterns = [
     path('courses/<int:course_id>/fee/', admin_portal.course_update_fee, name='course_fee'),
     path('courses/<int:course_id>/toggle-published/', admin_portal.course_toggle_published, name='course_toggle_published'),
     path('courses/<int:course_id>/update/', admin_portal.course_update, name='course_update'),
+    path('payments/', admin_portal.payments_list, name='payments'),
+    path('payments/generate-invoices/', admin_portal.generate_invoices, name='generate_invoices'),
 ]
