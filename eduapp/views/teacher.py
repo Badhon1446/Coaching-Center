@@ -260,6 +260,9 @@ def teacher_issues(request):
 def add_resource(request):
     teacher = request.user.teacher
     batches = Batch.objects.filter(assign_teacher=teacher)
+    # print("Teacher ID:", teacher.id)
+    # print("Batches:", batches)
+    # print("Batch Count:", batches.count())
 
     if request.method == 'POST':
         title = request.POST.get('title', '').strip()
