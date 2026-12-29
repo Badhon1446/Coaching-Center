@@ -27,9 +27,14 @@ Branch: `feature/admin-portal`
   - Added `batch_add`, `batch_edit`, `batch_delete`, `batch_toggle_active`, and Active/Inactive tab filtering in `eduapp/views/admin_portal.py`, `eduapp/urls/admin_portal.py`, and `templates/admin_portal/batches.html`.
   - Enforced `batch.is_active` across `approve_enrollment`, `enrollments_list`, `enroll_course`, `course_detail`, `enroll_catalog`, `student_dashboard`, and `EnrollmentAdmin`.
   - Added `AdminBatchCrudTests` in `eduapp/tests/test_admin_portal.py`.
+- **Step 8B: Teacher remove, and simpler batch assign**
+  - Added `Teacher.is_active` (default `True`) with migration `0015_teacher_is_active.py` and updated `AuthUser.is_teacher` so inactive teachers lose teacher access on pages and Blog API endpoints.
+  - Added `get_teacher_history_counts` (`eduapp/services/billing.py`), `teacher_remove`, `teacher_restore`, Active/Inactive tabs, and batch multi-select on `teacher_add` (`eduapp/views/admin_portal.py`, `eduapp/urls/admin_portal.py`).
+  - Redesigned `templates/admin_portal/teachers.html` cards to show only assigned active batch chips with remove `(x)`, `+ Assign batch (N available)` popover with teacher & seat counts, top active/unassigned batch summary, instant JS count updates across assign/remove/Undo, and the Remove confirm modal.
+  - Added `AdminTeacherLifecycleTests` in `eduapp/tests/test_admin_portal.py`.
 
 ## Next Step
-- **Step 8B: Teacher remove, and simpler batch assign**
+- **Step 8C: Footer on all admin pages**
 
 ## Important Decisions
 - `BlogPostViewSet` and `BlogCommentViewSet` filter drafts out in `get_queryset()` so non-owners receive `404` on hidden drafts rather than leaking existence.
@@ -44,3 +49,4 @@ Branch: `feature/admin-portal`
 - Monthly chart bucketing converts `approved_at` to `Asia/Dhaka` in Python from a single indexed query so it works identically on SQLite and MySQL without requiring MySQL timezone tables.
 - Money charts (income and Paid/Partial/Unpaid) and due columns are deferred to Step 12 ("Money everywhere").
 - Batch removal checks `Enrollment`, `Task`, `Resource`, `BatchSubject`, and `AuthUser.batch` links on the server inside `transaction.atomic()`; linked batches cannot be deleted and instead offer deactivation (`is_active=False`), while inactive batches reject enrollments everywhere (public enroll, approval service, and Django admin).
+- Teacher removal deletes only the `Teacher` profile (keeping `AuthUser`) when `BatchSubject`, `Task`, `Result`, and `BlogPost` counts are all 0; otherwise sets `Teacher.is_active=False` and clears batch assignments while preserving all history. Inactive teachers are blocked via `AuthUser.is_teacher` and excluded from dashboard counts and assign lists.

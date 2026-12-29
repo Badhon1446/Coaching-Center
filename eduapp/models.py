@@ -40,7 +40,7 @@ class AuthUser(AbstractBaseUser,PermissionsMixin):
     @property
     def is_teacher(self):
         try:
-            return self.teacher is not None
+            return self.teacher is not None and self.teacher.is_active
         except Teacher.DoesNotExist:
             return False
 
@@ -97,6 +97,7 @@ class Batch(models.Model):
 class Teacher(models.Model):
     user = models.OneToOneField(AuthUser,on_delete=models.CASCADE,related_name='teacher')
     designation = models.CharField(max_length=250)
+    is_active = models.BooleanField(default=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def __str__(self):

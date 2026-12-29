@@ -30,7 +30,7 @@ def home(request):
         comments_count=Count('comments', filter=Q(comments__is_active=True), distinct=True),
     ).order_by('-published_at', '-id')
 
-    teacher = getattr(request.user, 'teacher', None) if request.user.is_authenticated else None
+    teacher = request.user.teacher if (request.user.is_authenticated and request.user.is_teacher) else None
     if teacher:
         posts = posts.filter(Q(status=BlogPost.Status.PUBLISHED) | Q(author=teacher))
     else:
@@ -92,7 +92,7 @@ def course_detail(request, slug):
 
 def blog_detail(request, slug):
     post = get_object_or_404(BlogPost.objects.select_related('author__user', 'category'), slug=slug)
-    teacher = getattr(request.user, 'teacher', None) if request.user.is_authenticated else None
+    teacher = request.user.teacher if (request.user.is_authenticated and request.user.is_teacher) else None
 
     if post.status != BlogPost.Status.PUBLISHED:
         if not request.user.is_authenticated or (

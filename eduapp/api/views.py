@@ -22,7 +22,9 @@ class IsBlogPostOwnerOrTeacherCreate(permissions.BasePermission):
             return True
         if not request.user or not request.user.is_authenticated:
             return False
-        return request.user.is_superuser or obj.author.user_id == request.user.id
+        return request.user.is_superuser or (
+            request.user.is_teacher and obj.author.user_id == request.user.id
+        )
 
 
 class IsCommentOwnerOrSuperuser(permissions.BasePermission):

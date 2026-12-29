@@ -16,7 +16,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 from django.views.decorators.http import require_POST
 
-from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Task, Teacher
+from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Course, Enrollment, Result, Task, Teacher
 from eduapp.services.billing import (
     approve_enrollment,
     compute_seat_info,
@@ -26,6 +26,7 @@ from eduapp.services.billing import (
     get_batch_free_seats_map,
     get_batch_summaries,
     get_seats_chart_data,
+    get_teacher_history_counts,
     reject_enrollment,
     total_approved_students_count,
 )
@@ -92,7 +93,7 @@ def _validate_batch_payload(request):
         return None, 'Select at least one course for the batch.'
 
     teacher_ids = [int(tid) for tid in request.POST.getlist('teachers') if str(tid).isdigit()]
-    teachers = list(Teacher.objects.filter(id__in=teacher_ids))
+    teachers = list(Teacher.objects.filter(id__in=teacher_ids, is_active=True))
 
     return {
         'name': name,
@@ -114,7 +115,7 @@ def _is_ajax(request):
 @admin_required
 def admin_dashboard(request):
     total_students = total_approved_students_count()
-    total_teachers = Teacher.objects.count()
+    total_teachers = Teacher.objects.filter(is_active=True).count()
     active_batches = Batch.objects.filter(is_active=True).count()
     pending_enrollments = Enrollment.objects.filter(status=Enrollment.Status.PENDING).count()
 
@@ -143,7 +144,7 @@ def batches_list(request):
     nearly_full_count = sum(1 for row in active_rows if row['is_nearly_full'])
 
     courses = Course.objects.order_by('name', 'id')
-    teachers = Teacher.objects.select_related('user').order_by('user__name', 'id')
+    teachers = Teacher.objects.filter(is_active=True).select_related('user').order_by('user__name', 'id')
 
     return render(request, 'admin_portal/batches.html', {
         'tab': tab,
@@ -577,12 +578,37 @@ def course_update(request, course_id):
 
 @admin_required
 def teachers_list(request):
-    teachers = (
+    tab = (request.GET.get('tab') or 'active').strip().lower()
+    if tab not in ('active', 'inactive'):
+        tab = 'active'
+
+    all_teachers = list(
         Teacher.objects.select_related('user')
         .prefetch_related('batches')
         .order_by('user__name', 'id')
     )
-    batches = list(Batch.objects.order_by('name', 'id'))
+    active_teachers = [t for t in all_teachers if t.is_active]
+    inactive_teachers = [t for t in all_teachers if not t.is_active]
+    shown_teachers = active_teachers if tab == 'active' else inactive_teachers
+
+    active_batches = list(
+        Batch.objects.filter(is_active=True)
+        .annotate(
+            enrolled_count=Count(
+                'enrollments__student_id',
+                filter=Q(enrollments__status=Enrollment.Status.APPROVED),
+                distinct=True,
+            ),
+            teacher_count=Count(
+                'assign_teacher',
+                filter=Q(assign_teacher__is_active=True),
+                distinct=True,
+            ),
+        )
+        .order_by('name', 'id')
+    )
+    total_active_batches = len(active_batches)
+    unassigned_batches_count = sum(1 for b in active_batches if b.teacher_count == 0)
 
     bs_counts = {
         (row['teacher_id'], row['batch_id']): row['total']
@@ -592,33 +618,103 @@ def teachers_list(request):
         (row['assign_teacher_id'], row['batch_id']): row['total']
         for row in Task.objects.values('assign_teacher_id', 'batch_id').annotate(total=Count('id'))
     }
+    bs_totals = {
+        row['teacher_id']: row['total']
+        for row in BatchSubject.objects.values('teacher_id').annotate(total=Count('id'))
+    }
+    task_totals = {
+        row['assign_teacher_id']: row['total']
+        for row in Task.objects.values('assign_teacher_id').annotate(total=Count('id'))
+    }
+    result_totals = {
+        row['assign_teacher_id']: row['total']
+        for row in Result.objects.values('assign_teacher_id').annotate(total=Count('id'))
+    }
+    post_totals = {
+        row['author_id']: row['total']
+        for row in BlogPost.objects.values('author_id').annotate(total=Count('id'))
+    }
 
     teacher_cards = []
-    for teacher in teachers:
+    for teacher in shown_teachers:
         assigned_ids = {b.id for b in teacher.batches.all()}
-        chips = []
-        for batch in batches:
+        assigned_batches = []
+        available_batches = []
+        for batch in active_batches:
             bs_count = bs_counts.get((teacher.id, batch.id), 0)
             task_count = task_counts.get((teacher.id, batch.id), 0)
-            chips.append({
+            entry = {
                 'batch': batch,
-                'assigned': batch.id in assigned_ids,
                 'has_dependencies': (bs_count + task_count) > 0,
                 'bs_count': bs_count,
                 'task_count': task_count,
-            })
+            }
+            if batch.id in assigned_ids:
+                assigned_batches.append(entry)
+            else:
+                available_batches.append(entry)
+
+        history = {
+            'batches': len(assigned_batches),
+            'subjects': bs_totals.get(teacher.id, 0),
+            'tasks': task_totals.get(teacher.id, 0),
+            'results': result_totals.get(teacher.id, 0),
+            'posts': post_totals.get(teacher.id, 0),
+        }
+        has_history = (history['subjects'] + history['tasks'] + history['results'] + history['posts']) > 0
+        available_count = len(available_batches)
+
         teacher_cards.append({
             'teacher': teacher,
-            'assigned_count': len(assigned_ids),
-            'chips': chips,
+            'assigned_batches': assigned_batches,
+            'available_batches': available_batches,
+            'assigned_count': len(assigned_batches),
+            'available_count': available_count,
+            'history': history,
+            'has_history': has_history,
         })
 
-    available_users = AuthUser.objects.filter(teacher__isnull=True).order_by('name', 'email')
+    batches_state = {}
+    for b in active_batches:
+        batches_state[str(b.id)] = {
+            'id': b.id,
+            'name': b.name,
+            'enrolled': b.enrolled_count,
+            'seat': b.seat,
+            'teacherIds': [
+                t.id for t in active_teachers if any(tb.id == b.id for tb in t.batches.all())
+            ],
+            'toggleUrlTemplate': reverse('manage:teacher_toggle_batch', args=[0, b.id]),
+        }
+
+    teacher_deps_state = {
+        str(t.id): [
+            b.id for b in active_batches
+            if (bs_counts.get((t.id, b.id), 0) + task_counts.get((t.id, b.id), 0)) > 0
+        ]
+        for t in active_teachers
+    }
+
+    available_users = (
+        AuthUser.objects.filter(Q(teacher__isnull=True) | Q(teacher__is_active=False))
+        .select_related('teacher')
+        .order_by('name', 'email')
+    )
 
     return render(request, 'admin_portal/teachers.html', {
+        'tab': tab,
         'teacher_cards': teacher_cards,
-        'batches': batches,
+        'active_count': len(active_teachers),
+        'inactive_count': len(inactive_teachers),
+        'active_batches': active_batches,
+        'total_active_batches': total_active_batches,
+        'unassigned_batches_count': unassigned_batches_count,
         'available_users': available_users,
+        'teachers_state': {
+            'totalActiveBatches': total_active_batches,
+            'batches': batches_state,
+            'teacherDeps': teacher_deps_state,
+        },
     })
 
 
@@ -632,6 +728,9 @@ def teacher_add(request):
         messages.error(request, 'Designation is required.')
         return redirect('manage:teachers')
 
+    batch_ids = [int(bid) for bid in request.POST.getlist('batches') if str(bid).isdigit()]
+    selected_batches = list(Batch.objects.filter(id__in=batch_ids, is_active=True))
+
     if mode == 'existing':
         user_id = (request.POST.get('existing_user_id') or '').strip()
         if not user_id.isdigit():
@@ -642,11 +741,22 @@ def teacher_add(request):
         if user is None:
             messages.error(request, 'Selected user was not found.')
             return redirect('manage:teachers')
-        if Teacher.objects.filter(user=user).exists():
-            messages.error(request, f'{user.name} is already a teacher.')
+
+        existing_teacher = Teacher.objects.filter(user=user).first()
+        if existing_teacher is not None:
+            if existing_teacher.is_active:
+                messages.error(request, f'{user.name} is already a teacher.')
+                return redirect('manage:teachers')
+            existing_teacher.is_active = True
+            existing_teacher.designation = designation
+            existing_teacher.save(update_fields=['is_active', 'designation'])
+            existing_teacher.batches.set(selected_batches)
+            messages.success(request, f'{user.name} restored as a teacher.')
             return redirect('manage:teachers')
 
-        teacher = Teacher.objects.create(user=user, designation=designation)
+        teacher = Teacher.objects.create(user=user, designation=designation, is_active=True)
+        if selected_batches:
+            teacher.batches.set(selected_batches)
         messages.success(request, f'{teacher.user.name} added as a teacher.')
         return redirect('manage:teachers')
 
@@ -681,7 +791,9 @@ def teacher_add(request):
                 name=name,
                 phone=phone,
             )
-            teacher = Teacher.objects.create(user=user, designation=designation)
+            teacher = Teacher.objects.create(user=user, designation=designation, is_active=True)
+            if selected_batches:
+                teacher.batches.set(selected_batches)
 
         messages.success(request, f'{teacher.user.name} created and added as a teacher.')
         return redirect('manage:teachers')
@@ -692,9 +804,57 @@ def teacher_add(request):
 
 @admin_required
 @require_POST
+def teacher_remove(request, teacher_id):
+    with transaction.atomic():
+        teacher = get_object_or_404(
+            Teacher.objects.select_for_update().select_related('user'),
+            id=teacher_id,
+        )
+        counts = get_teacher_history_counts(teacher)
+        has_history = (
+            counts['subjects'] + counts['tasks'] + counts['results'] + counts['posts']
+        ) > 0
+        teacher_name = teacher.user.name
+
+        if not has_history:
+            teacher.delete()
+            messages.success(
+                request,
+                f'Removed teacher profile for {teacher_name}. Their user account was kept.',
+            )
+        else:
+            teacher.is_active = False
+            teacher.save(update_fields=['is_active'])
+            teacher.batches.clear()
+            messages.success(
+                request,
+                f'Deactivated {teacher_name} and unassigned from all batches. Teaching history was kept.',
+            )
+    return redirect('manage:teachers')
+
+
+@admin_required
+@require_POST
+def teacher_restore(request, teacher_id):
+    teacher = get_object_or_404(Teacher.objects.select_related('user'), id=teacher_id)
+    teacher.is_active = True
+    teacher.save(update_fields=['is_active'])
+    messages.success(request, f'Restored {teacher.user.name} as an active teacher.')
+    return redirect('manage:teachers')
+
+
+@admin_required
+@require_POST
 def teacher_toggle_batch(request, teacher_id, batch_id):
     teacher = get_object_or_404(Teacher.objects.select_related('user'), id=teacher_id)
     batch = get_object_or_404(Batch, id=batch_id)
+
+    if not teacher.is_active:
+        msg = 'Inactive teachers cannot be assigned to batches.'
+        if _is_ajax(request):
+            return JsonResponse({'ok': False, 'message': msg}, status=400)
+        messages.error(request, msg)
+        return redirect('manage:teachers')
 
     currently_assigned = batch.assign_teacher.filter(id=teacher.id).exists()
     requested_action = (request.POST.get('action') or '').strip().lower()
@@ -705,6 +865,13 @@ def teacher_toggle_batch(request, teacher_id, batch_id):
         target_assigned = False
     else:
         target_assigned = not currently_assigned
+
+    if target_assigned and not batch.is_active:
+        msg = f'{batch.name} is inactive and cannot be assigned.'
+        if _is_ajax(request):
+            return JsonResponse({'ok': False, 'message': msg}, status=400)
+        messages.error(request, msg)
+        return redirect('manage:teachers')
 
     if not target_assigned and currently_assigned:
         bs_count = BatchSubject.objects.filter(teacher=teacher, batch=batch).count()

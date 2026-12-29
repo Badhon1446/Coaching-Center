@@ -6,12 +6,45 @@
   <div class="mb-6 flex flex-wrap items-end justify-between gap-4">
     <div>
       <h2 class="text-2xl font-bold text-slate-900">Teachers</h2>
-      <p class="mt-1 text-sm text-slate-500">Click any batch chip to assign or remove a teacher instantly. Filled chips are currently assigned.</p>
+      <p class="mt-1 text-sm text-slate-500">Manage active teachers, assign active batches in one click, or restore previously removed teachers.</p>
     </div>
     <button type="button" onclick="TeacherAddUI.open()" class="sd-btn-primary min-h-[40px]">
       <i class="fa-solid fa-user-plus"></i>
       <span>Add Teacher</span>
     </button>
+  </div>
+
+  <div class="mb-6 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex flex-wrap gap-2">
+      <a href="{% url 'manage:teachers' %}?tab=active"
+         class="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition
+         {% if tab == 'active' %}border-emerald-600 bg-emerald-600 text-white shadow-sm{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}">
+        <span>Active</span>
+        <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if tab == 'active' %}bg-white/20 text-white{% else %}bg-emerald-50 text-emerald-700{% endif %}">
+          {{ active_count }}
+        </span>
+      </a>
+
+      <a href="{% url 'manage:teachers' %}?tab=inactive"
+         class="inline-flex min-h-[40px] items-center gap-2 rounded-xl border px-4 py-2 text-sm font-semibold transition
+         {% if tab == 'inactive' %}border-emerald-600 bg-emerald-600 text-white shadow-sm{% else %}border-slate-200 bg-white text-slate-700 hover:bg-slate-50{% endif %}">
+        <span>Inactive</span>
+        <span class="rounded-full px-2 py-0.5 text-xs font-bold {% if tab == 'inactive' %}bg-white/20 text-white{% else %}bg-slate-100 text-slate-700{% endif %}">
+          {{ inactive_count }}
+        </span>
+      </a>
+    </div>
+
+    <div class="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-600 shadow-sm">
+      <span>
+        <strong class="text-slate-900" data-total-active-batches>{{ total_active_batches }}</strong>
+        active batch{{ total_active_batches|pluralize:"es" }}
+      </span>
+      <span class="text-slate-300">·</span>
+      <span class="{% if unassigned_batches_count > 0 %}text-amber-700{% else %}text-emerald-700{% endif %}" data-unassigned-summary>
+        <strong data-unassigned-batches>{{ unassigned_batches_count }}</strong> with no teacher
+      </span>
+    </div>
   </div>
 
   <form id="teachers-csrf-form" class="hidden">{% csrf_token %}</form>
@@ -20,59 +53,151 @@
     <div class="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {% for card in teacher_cards %}
         <div class="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm" data-teacher-card="{{ card.teacher.id }}">
-          <div class="flex items-start justify-between gap-4 border-b border-slate-100 pb-4">
+          <div class="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
             <div class="flex items-center gap-3 min-w-0">
-              <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-emerald-50 text-base font-bold text-emerald-700">
+              <div class="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl {% if card.teacher.is_active %}bg-emerald-50 text-emerald-700{% else %}bg-slate-100 text-slate-500{% endif %} text-base font-bold">
                 {{ card.teacher.user.name|slice:":1"|upper }}
               </div>
               <div class="min-w-0">
                 <h3 class="truncate text-base font-bold text-slate-900">{{ card.teacher.user.name }}</h3>
-                <p class="truncate text-xs font-medium text-emerald-700">{{ card.teacher.designation }}</p>
+                <p class="truncate text-xs font-medium {% if card.teacher.is_active %}text-emerald-700{% else %}text-slate-500{% endif %}">{{ card.teacher.designation }}</p>
                 <p class="truncate text-xs text-slate-400">{{ card.teacher.user.email }}</p>
               </div>
             </div>
-            <span class="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700">
-              <span data-assigned-count>{{ card.assigned_count }}</span> assigned
-            </span>
+
+            <div class="flex flex-wrap items-center gap-2">
+              {% if card.teacher.is_active %}
+                <span class="shrink-0 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-700" data-assigned-summary>
+                  {{ card.assigned_count }} of {{ total_active_batches }} batches assigned
+                </span>
+                <button
+                  type="button"
+                  onclick="TeacherRemoveUI.open(this)"
+                  data-remove-url="{% url 'manage:teacher_remove' card.teacher.id %}"
+                  data-teacher-name="{{ card.teacher.user.name }}"
+                  data-has-history="{% if card.has_history %}true{% else %}false{% endif %}"
+                  data-batches-count="{{ card.history.batches }}"
+                  data-subjects-count="{{ card.history.subjects }}"
+                  data-tasks-count="{{ card.history.tasks }}"
+                  data-results-count="{{ card.history.results }}"
+                  data-posts-count="{{ card.history.posts }}"
+                  class="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 transition hover:bg-red-100"
+                >
+                  <i class="fa-solid fa-user-minus"></i>
+                  <span>Remove</span>
+                </button>
+              {% else %}
+                {% include 'components/badge.html' with label='Inactive' variant='slate' %}
+                <form method="post" action="{% url 'manage:teacher_restore' card.teacher.id %}" class="inline">
+                  {% csrf_token %}
+                  <button type="submit" class="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100">
+                    <i class="fa-solid fa-rotate-left"></i>
+                    <span>Restore</span>
+                  </button>
+                </form>
+              {% endif %}
+            </div>
           </div>
 
-          <div class="mt-4">
-            <p class="mb-2.5 text-xs font-semibold uppercase tracking-wide text-slate-500">Batches</p>
-            {% if card.chips %}
-              <div class="flex flex-wrap gap-2">
-                {% for chip in card.chips %}
+          {% if card.teacher.is_active %}
+            <div class="mt-4 space-y-3">
+              <div>
+                <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Assigned Batches</p>
+                <div class="flex flex-wrap gap-2" data-assigned-chips>
+                  {% for chip in card.assigned_batches %}
+                    <span
+                      data-assigned-chip
+                      data-batch-id="{{ chip.batch.id }}"
+                      class="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600 pl-3 pr-1.5 py-1 text-xs font-semibold text-white shadow-sm"
+                    >
+                      <span>{{ chip.batch.name }}</span>
+                      {% if chip.has_dependencies %}
+                        <span class="opacity-80" title="Has subject assignments or tasks in this batch">•</span>
+                      {% endif %}
+                      <button
+                        type="button"
+                        data-remove-chip
+                        data-url="{% url 'manage:teacher_toggle_batch' card.teacher.id chip.batch.id %}"
+                        data-teacher-id="{{ card.teacher.id }}"
+                        data-batch-id="{{ chip.batch.id }}"
+                        aria-label="Remove {{ chip.batch.name }} from {{ card.teacher.user.name }}"
+                        class="inline-flex h-6 w-6 items-center justify-center rounded-lg text-white/90 hover:bg-emerald-700 hover:text-white transition"
+                      >
+                        <i class="fa-solid fa-xmark text-xs"></i>
+                      </button>
+                    </span>
+                  {% endfor %}
+                </div>
+                <p class="text-xs text-slate-400 {% if card.assigned_batches %}hidden{% endif %}" data-no-batches-msg>
+                  No batches assigned yet.
+                </p>
+              </div>
+
+              <div class="relative pt-1">
+                <div class="flex flex-wrap items-center gap-2">
                   <button
                     type="button"
-                    data-batch-chip
-                    data-url="{% url 'manage:teacher_toggle_batch' card.teacher.id chip.batch.id %}"
+                    data-assign-toggle
                     data-teacher-id="{{ card.teacher.id }}"
-                    data-batch-id="{{ chip.batch.id }}"
-                    data-assigned="{% if chip.assigned %}true{% else %}false{% endif %}"
-                    aria-pressed="{% if chip.assigned %}true{% else %}false{% endif %}"
-                    class="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition
-                      {% if chip.assigned %}
-                        border-emerald-600 bg-emerald-600 text-white shadow-sm hover:bg-emerald-700
-                      {% else %}
-                        border-slate-300 bg-white text-slate-700 hover:bg-slate-50
-                      {% endif %}"
+                    {% if card.available_count == 0 %}disabled{% endif %}
+                    class="sd-btn-secondary min-h-[38px] px-3.5 py-1.5 text-xs disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <i class="fa-solid {% if chip.assigned %}fa-check{% else %}fa-plus{% endif %} text-[11px]"></i>
-                    <span>{{ chip.batch.name }}</span>
-                    {% if chip.has_dependencies %}
-                      <span class="opacity-75" title="Has subject assignments or tasks in this batch">•</span>
-                    {% endif %}
+                    <i class="fa-solid fa-plus"></i>
+                    <span data-assign-btn-label>+ Assign batch ({{ card.available_count }} available)</span>
                   </button>
-                {% endfor %}
+                  <span
+                    data-assign-disabled-reason
+                    class="text-xs text-slate-400 {% if card.available_count > 0 %}hidden{% endif %}"
+                  >
+                    {% if total_active_batches == 0 %}
+                      No active batches exist yet
+                    {% else %}
+                      All active batches assigned
+                    {% endif %}
+                  </span>
+                </div>
+
+                <div
+                  data-assign-panel
+                  class="hidden mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2 shadow-sm space-y-1 max-h-56 overflow-y-auto"
+                >
+                  {% for opt in card.available_batches %}
+                    <button
+                      type="button"
+                      data-assign-option
+                      data-url="{% url 'manage:teacher_toggle_batch' card.teacher.id opt.batch.id %}"
+                      data-teacher-id="{{ card.teacher.id }}"
+                      data-batch-id="{{ opt.batch.id }}"
+                      class="flex w-full items-center justify-between gap-3 rounded-lg bg-white px-3 py-2 text-left text-xs border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition"
+                    >
+                      <span class="font-semibold text-slate-800">{{ opt.batch.name }}</span>
+                      <span class="flex shrink-0 items-center gap-2 text-[11px] text-slate-500">
+                        <span>{{ opt.batch.teacher_count }} teacher{{ opt.batch.teacher_count|pluralize }}</span>
+                        <span class="text-slate-300">·</span>
+                        <span>{{ opt.batch.enrolled_count }}/{{ opt.batch.seat }} seats</span>
+                      </span>
+                    </button>
+                  {% endfor %}
+                </div>
               </div>
-            {% else %}
-              <p class="text-xs text-slate-400">No batches created yet.</p>
-            {% endif %}
-          </div>
+            </div>
+          {% else %}
+            <div class="mt-4 flex flex-wrap gap-2 text-xs text-slate-600">
+              <span class="rounded-lg bg-slate-100 px-2.5 py-1">Subjects: <strong>{{ card.history.subjects }}</strong></span>
+              <span class="rounded-lg bg-slate-100 px-2.5 py-1">Tasks: <strong>{{ card.history.tasks }}</strong></span>
+              <span class="rounded-lg bg-slate-100 px-2.5 py-1">Results: <strong>{{ card.history.results }}</strong></span>
+              <span class="rounded-lg bg-slate-100 px-2.5 py-1">Blog posts: <strong>{{ card.history.posts }}</strong></span>
+            </div>
+          {% endif %}
         </div>
       {% endfor %}
     </div>
   {% else %}
-    {% include 'components/empty_state.html' with icon='fa-solid fa-chalkboard-user' title='No teachers yet' description='Add an existing user or create a new teacher account to start assigning batches.' action_url='#add-teacher' action_label='Add Teacher' action_icon='fa-solid fa-user-plus' %}
+    {% if tab == 'active' %}
+      {% include 'components/empty_state.html' with icon='fa-solid fa-chalkboard-user' title='No active teachers' description='Add an existing user or create a new teacher account to start assigning batches.' action_url='#add-teacher' action_label='Add Teacher' action_icon='fa-solid fa-user-plus' %}
+    {% else %}
+      {% include 'components/empty_state.html' with icon='fa-solid fa-chalkboard-user' title='No inactive teachers' description='Deactivated teachers with preserved history appear here so you can restore them anytime.' %}
+    {% endif %}
   {% endif %}
 
   <div id="teacher-toast" class="hidden fixed bottom-5 right-5 z-50 flex max-w-md items-center gap-3 rounded-2xl border border-slate-200 bg-slate-900 px-4 py-3 text-sm text-white shadow-xl" role="status" aria-live="polite">
@@ -85,6 +210,8 @@
       <i class="fa-solid fa-xmark"></i>
     </button>
   </div>
+
+  {{ teachers_state|json_script:"teachers-batch-state" }}
 
   <template id="teacher-add-tpl">
     <form method="post" action="{% url 'manage:teacher_add' %}" class="space-y-4">
@@ -107,12 +234,14 @@
             <select id="id_existing_user" name="existing_user_id" class="sd-input min-h-[40px]">
               <option value="">Select a user...</option>
               {% for u in available_users %}
-                <option value="{{ u.id }}">{{ u.name }} ({{ u.email }})</option>
+                <option value="{{ u.id }}">
+                  {{ u.name }} ({{ u.email }}){% if u.teacher and not u.teacher.is_active %} — removed teacher (will restore){% endif %}
+                </option>
               {% endfor %}
             </select>
           {% else %}
             <p class="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2.5 text-xs text-amber-800">
-              All existing users already have teacher profiles. Switch to "Create New User" to add one.
+              All existing users already have active teacher profiles. Switch to "Create New User" to add one.
             </p>
           {% endif %}
         </div>
@@ -142,6 +271,23 @@
         <input id="id_designation" type="text" name="designation" required placeholder="e.g. Senior Physics Lecturer" class="sd-input min-h-[40px]" />
       </div>
 
+      <div>
+        <p class="mb-1.5 block text-sm font-semibold text-slate-700">Batches <span class="text-xs font-normal text-slate-500">(optional)</span></p>
+        {% if active_batches %}
+          <div class="max-h-36 space-y-1.5 overflow-y-auto rounded-xl border border-slate-200 p-3">
+            {% for batch in active_batches %}
+              <label class="flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-50">
+                <input type="checkbox" name="batches" value="{{ batch.id }}" class="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500" />
+                <span class="font-medium">{{ batch.name }}</span>
+                <span class="ml-auto text-xs text-slate-400">{{ batch.enrolled_count }}/{{ batch.seat }} seats</span>
+              </label>
+            {% endfor %}
+          </div>
+        {% else %}
+          <p class="text-xs text-slate-500">No active batches available yet.</p>
+        {% endif %}
+      </div>
+
       <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
         <button type="button" onclick="AppModal.close()" class="sd-btn-secondary min-h-[40px]">Cancel</button>
         <button type="submit" class="sd-btn-primary min-h-[40px]">Add Teacher</button>
@@ -160,38 +306,201 @@
       </div>
     </div>
   </template>
+
+  <template id="teacher-remove-tpl">
+    <form id="teacher-remove-form" method="post" action="" class="space-y-4">
+      {% csrf_token %}
+      <div class="rounded-xl border border-slate-200 bg-slate-50 p-4">
+        <p class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">Teacher Activity Summary</p>
+        <div class="grid grid-cols-2 gap-2 text-xs text-slate-700 sm:grid-cols-3">
+          <div class="rounded-lg bg-white px-3 py-2 border border-slate-200">Batches: <strong id="tr-batches">0</strong></div>
+          <div class="rounded-lg bg-white px-3 py-2 border border-slate-200">Subjects: <strong id="tr-subjects">0</strong></div>
+          <div class="rounded-lg bg-white px-3 py-2 border border-slate-200">Tasks: <strong id="tr-tasks">0</strong></div>
+          <div class="rounded-lg bg-white px-3 py-2 border border-slate-200">Results: <strong id="tr-results">0</strong></div>
+          <div class="rounded-lg bg-white px-3 py-2 border border-slate-200">Blog posts: <strong id="tr-posts">0</strong></div>
+        </div>
+      </div>
+
+      <div id="teacher-remove-explain" class="rounded-xl border p-4 text-sm"></div>
+
+      <div class="flex items-center justify-end gap-2 border-t border-slate-100 pt-3">
+        <button type="button" onclick="AppModal.close()" class="sd-btn-secondary min-h-[40px]">Cancel</button>
+        <button type="submit" id="teacher-remove-submit" class="sd-btn-danger min-h-[40px]">Remove Teacher</button>
+      </div>
+    </form>
+  </template>
 {% endblock %}
 
 {% block extra_js %}
 <script>
   (function () {
+    const stateNode = document.getElementById('teachers-batch-state');
+    const state = stateNode ? JSON.parse(stateNode.textContent) : { totalActiveBatches: 0, batches: {}, teacherDeps: {} };
+    const batchOrder = Object.values(state.batches).sort((a, b) => a.name.localeCompare(b.name) || a.id - b.id);
+    Object.values(state.batches).forEach(function (b) {
+      b.teacherSet = new Set(b.teacherIds || []);
+    });
+
     function getCsrfToken() {
       const input = document.querySelector('#teachers-csrf-form input[name="csrfmiddlewaretoken"]');
       return input ? input.value : '';
     }
 
-    function applyChipState(btn, assigned) {
-      btn.dataset.assigned = assigned ? 'true' : 'false';
-      btn.setAttribute('aria-pressed', assigned ? 'true' : 'false');
-      const hasDot = Boolean(btn.querySelector('[title]'));
-      const batchName = btn.querySelector('span').textContent;
-      btn.className =
-        'inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-semibold transition ' +
-        (assigned
-          ? 'border-emerald-600 bg-emerald-600 text-white shadow-sm hover:bg-emerald-700'
-          : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-50');
-      const icon = btn.querySelector('i');
-      if (icon) {
-        icon.className = 'fa-solid ' + (assigned ? 'fa-check' : 'fa-plus') + ' text-[11px]';
+    function toggleUrlFor(teacherId, batchId) {
+      const b = state.batches[String(batchId)];
+      if (!b || !b.toggleUrlTemplate) return '';
+      return b.toggleUrlTemplate.replace('/teachers/0/', '/teachers/' + teacherId + '/');
+    }
+
+    function hasDeps(teacherId, batchId) {
+      const deps = state.teacherDeps[String(teacherId)] || [];
+      return deps.indexOf(Number(batchId)) !== -1;
+    }
+
+    function updateSummaryBar() {
+      const totalEl = document.querySelector('[data-total-active-batches]');
+      const unassignedEl = document.querySelector('[data-unassigned-batches]');
+      const summaryWrap = document.querySelector('[data-unassigned-summary]');
+      if (totalEl) totalEl.textContent = String(state.totalActiveBatches);
+      let unassigned = 0;
+      batchOrder.forEach(function (b) {
+        if (b.teacherSet.size === 0) unassigned += 1;
+      });
+      if (unassignedEl) unassignedEl.textContent = String(unassigned);
+      if (summaryWrap) {
+        summaryWrap.classList.toggle('text-amber-700', unassigned > 0);
+        summaryWrap.classList.toggle('text-emerald-700', unassigned === 0);
+      }
+    }
+
+    function renderTeacherCard(card) {
+      const teacherId = Number(card.dataset.teacherCard);
+      const chipsBox = card.querySelector('[data-assigned-chips]');
+      const noBatchesMsg = card.querySelector('[data-no-batches-msg]');
+      const summaryEl = card.querySelector('[data-assigned-summary]');
+      const assignToggle = card.querySelector('[data-assign-toggle]');
+      const assignBtnLabel = card.querySelector('[data-assign-btn-label]');
+      const disabledReason = card.querySelector('[data-assign-disabled-reason]');
+      const assignPanel = card.querySelector('[data-assign-panel]');
+      if (!chipsBox || !assignPanel) return;
+
+      const assigned = [];
+      const available = [];
+      batchOrder.forEach(function (b) {
+        if (b.teacherSet.has(teacherId)) {
+          assigned.push(b);
+        } else {
+          available.push(b);
+        }
+      });
+
+      if (summaryEl) {
+        summaryEl.textContent = assigned.length + ' of ' + state.totalActiveBatches + ' batches assigned';
       }
 
-      const card = btn.closest('[data-teacher-card]');
-      if (card) {
-        const countEl = card.querySelector('[data-assigned-count]');
-        if (countEl) {
-          countEl.textContent = String(card.querySelectorAll('[data-batch-chip][data-assigned="true"]').length);
+      chipsBox.innerHTML = '';
+      assigned.forEach(function (b) {
+        const chip = document.createElement('span');
+        chip.dataset.assignedChip = '';
+        chip.dataset.batchId = String(b.id);
+        chip.className = 'inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-emerald-600 bg-emerald-600 pl-3 pr-1.5 py-1 text-xs font-semibold text-white shadow-sm';
+
+        const label = document.createElement('span');
+        label.textContent = b.name;
+        chip.appendChild(label);
+
+        if (hasDeps(teacherId, b.id)) {
+          const dot = document.createElement('span');
+          dot.className = 'opacity-80';
+          dot.title = 'Has subject assignments or tasks in this batch';
+          dot.textContent = '•';
+          chip.appendChild(dot);
         }
+
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.dataset.removeChip = '';
+        rmBtn.dataset.url = toggleUrlFor(teacherId, b.id);
+        rmBtn.dataset.teacherId = String(teacherId);
+        rmBtn.dataset.batchId = String(b.id);
+        rmBtn.setAttribute('aria-label', 'Remove ' + b.name);
+        rmBtn.className = 'inline-flex h-6 w-6 items-center justify-center rounded-lg text-white/90 hover:bg-emerald-700 hover:text-white transition';
+        rmBtn.innerHTML = '<i class="fa-solid fa-xmark text-xs"></i>';
+        rmBtn.addEventListener('click', function () {
+          sendToggle(teacherId, b.id, { action: 'remove' }).catch(function () {
+            TeacherToast.show('Network error updating batch.', null);
+          });
+        });
+        chip.appendChild(rmBtn);
+        chipsBox.appendChild(chip);
+      });
+
+      if (noBatchesMsg) {
+        noBatchesMsg.classList.toggle('hidden', assigned.length > 0);
       }
+
+      if (assignBtnLabel) {
+        assignBtnLabel.textContent = '+ Assign batch (' + available.length + ' available)';
+      }
+      if (assignToggle) {
+        assignToggle.disabled = available.length === 0;
+      }
+      if (disabledReason) {
+        disabledReason.textContent = state.totalActiveBatches === 0 ? 'No active batches exist yet' : 'All active batches assigned';
+        disabledReason.classList.toggle('hidden', available.length > 0);
+      }
+
+      assignPanel.innerHTML = '';
+      if (available.length === 0) {
+        assignPanel.classList.add('hidden');
+      } else {
+        available.forEach(function (b) {
+          const opt = document.createElement('button');
+          opt.type = 'button';
+          opt.dataset.assignOption = '';
+          opt.dataset.url = toggleUrlFor(teacherId, b.id);
+          opt.dataset.teacherId = String(teacherId);
+          opt.dataset.batchId = String(b.id);
+          opt.className = 'flex w-full items-center justify-between gap-3 rounded-lg bg-white px-3 py-2 text-left text-xs border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition';
+
+          const left = document.createElement('span');
+          left.className = 'font-semibold text-slate-800';
+          left.textContent = b.name;
+
+          const right = document.createElement('span');
+          right.className = 'flex shrink-0 items-center gap-2 text-[11px] text-slate-500';
+          const tc = b.teacherSet.size;
+          const tSpan = document.createElement('span');
+          tSpan.textContent = tc + ' teacher' + (tc === 1 ? '' : 's');
+          const sep = document.createElement('span');
+          sep.className = 'text-slate-300';
+          sep.textContent = '·';
+          const sSpan = document.createElement('span');
+          sSpan.textContent = b.enrolled + '/' + b.seat + ' seats';
+          right.appendChild(tSpan);
+          right.appendChild(sep);
+          right.appendChild(sSpan);
+
+          opt.appendChild(left);
+          opt.appendChild(right);
+          opt.addEventListener('click', function () {
+            assignPanel.classList.add('hidden');
+            sendToggle(teacherId, b.id, { action: 'assign' }).catch(function () {
+              TeacherToast.show('Network error updating batch.', null);
+            });
+          });
+          assignPanel.appendChild(opt);
+        });
+      }
+    }
+
+    function renderAllCards() {
+      updateSummaryBar();
+      document.querySelectorAll('[data-teacher-card]').forEach(function (card) {
+        if (card.querySelector('[data-assigned-chips]')) {
+          renderTeacherCard(card);
+        }
+      });
     }
 
     const TeacherToast = {
@@ -228,13 +537,16 @@
       });
     }
 
-    async function sendToggle(btn, { action = '', confirmed = false, isUndo = false } = {}) {
+    async function sendToggle(teacherId, batchId, { action = '', confirmed = false, isUndo = false } = {}) {
+      const url = toggleUrlFor(teacherId, batchId);
+      if (!url) return;
+
       const formData = new FormData();
       formData.append('csrfmiddlewaretoken', getCsrfToken());
       if (action) formData.append('action', action);
       if (confirmed) formData.append('confirmed', '1');
 
-      const resp = await fetch(btn.dataset.url, {
+      const resp = await fetch(url, {
         method: 'POST',
         headers: {
           'X-Requested-With': 'XMLHttpRequest',
@@ -256,7 +568,7 @@
         if (submitBtn) {
           submitBtn.onclick = function () {
             AppModal.close();
-            sendToggle(btn, { action: 'remove', confirmed: true, isUndo: isUndo });
+            sendToggle(teacherId, batchId, { action: 'remove', confirmed: true, isUndo: isUndo });
           };
         }
         return;
@@ -267,24 +579,40 @@
         return;
       }
 
-      applyChipState(btn, Boolean(data.assigned));
+      const b = state.batches[String(batchId)];
+      if (b) {
+        if (data.assigned) {
+          b.teacherSet.add(Number(teacherId));
+        } else {
+          b.teacherSet.delete(Number(teacherId));
+        }
+      }
+      renderAllCards();
+
       if (isUndo) {
         TeacherToast.show('Undid change: ' + data.message, null);
       } else {
         const reverseAction = data.assigned ? 'remove' : 'assign';
         TeacherToast.show(data.message, function () {
-          sendToggle(btn, { action: reverseAction, confirmed: confirmed, isUndo: true });
+          sendToggle(teacherId, batchId, { action: reverseAction, confirmed: confirmed, isUndo: true });
         });
       }
     }
 
-    document.querySelectorAll('[data-batch-chip]').forEach(function (btn) {
+    document.querySelectorAll('[data-assign-toggle]').forEach(function (btn) {
       btn.addEventListener('click', function () {
-        sendToggle(btn).catch(function () {
-          TeacherToast.show('Network error updating batch.', null);
+        const card = btn.closest('[data-teacher-card]');
+        const panel = card ? card.querySelector('[data-assign-panel]') : null;
+        if (!panel || btn.disabled) return;
+        const willOpen = panel.classList.contains('hidden');
+        document.querySelectorAll('[data-assign-panel]').forEach(function (p) {
+          p.classList.add('hidden');
         });
+        if (willOpen) panel.classList.remove('hidden');
       });
     });
+
+    renderAllCards();
 
     const addEmptyAction = document.querySelector('a[href="#add-teacher"]');
     if (addEmptyAction) {
@@ -330,6 +658,40 @@
           tab.classList.toggle('shadow-sm', active);
           tab.classList.toggle('text-slate-600', !active);
         });
+      },
+    };
+
+    window.TeacherRemoveUI = {
+      open: function (btn) {
+        const name = btn.dataset.teacherName;
+        const hasHistory = btn.dataset.hasHistory === 'true';
+
+        AppModal.open({
+          title: 'Remove ' + name,
+          subtitle: hasHistory
+            ? 'Teacher has existing records — profile will be deactivated.'
+            : 'Teacher has no history — only the teacher profile will be deleted.',
+          templateId: 'teacher-remove-tpl',
+        });
+
+        document.getElementById('teacher-remove-form').action = btn.dataset.removeUrl;
+        document.getElementById('tr-batches').textContent = btn.dataset.batchesCount || '0';
+        document.getElementById('tr-subjects').textContent = btn.dataset.subjectsCount || '0';
+        document.getElementById('tr-tasks').textContent = btn.dataset.tasksCount || '0';
+        document.getElementById('tr-results').textContent = btn.dataset.resultsCount || '0';
+        document.getElementById('tr-posts').textContent = btn.dataset.postsCount || '0';
+
+        const explain = document.getElementById('teacher-remove-explain');
+        const submitBtn = document.getElementById('teacher-remove-submit');
+        if (hasHistory) {
+          explain.className = 'rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900';
+          explain.textContent = 'Because this teacher has subject assignments, tasks, results, or blog posts, removing will deactivate the teacher profile, unassign them from all batches, and preserve all history.';
+          submitBtn.textContent = 'Deactivate Teacher';
+        } else {
+          explain.className = 'rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-900';
+          explain.textContent = 'This teacher has no subject assignments, tasks, results, or blog posts. Removing will delete only the Teacher profile and keep their user account.';
+          submitBtn.textContent = 'Remove Teacher Profile';
+        }
       },
     };
   })();

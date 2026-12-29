@@ -5,7 +5,7 @@ from django.db import transaction
 from django.db.models import Count, Q
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, BatchSubject, Enrollment, Resource, Task
+from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Enrollment, Resource, Result, Task
 
 DHAKA_TZ = ZoneInfo('Asia/Dhaka')
 
@@ -154,12 +154,25 @@ def get_batch_summaries():
         summaries.append({
             'batch': batch,
             'courses': list(batch.course_set.all()),
-            'teachers': list(batch.assign_teacher.all()),
+            'teachers': [t for t in batch.assign_teacher.all() if t.is_active],
             'deps': deps,
             'can_delete': not any(deps.values()),
             **seat_info,
         })
     return summaries
+
+
+def get_teacher_history_counts(teacher):
+    """Return counts of a teacher's assigned batches and cascading history records."""
+    if not teacher or not teacher.pk:
+        return {'batches': 0, 'subjects': 0, 'tasks': 0, 'results': 0, 'posts': 0}
+    return {
+        'batches': teacher.batches.filter(is_active=True).count(),
+        'subjects': BatchSubject.objects.filter(teacher_id=teacher.pk).count(),
+        'tasks': Task.objects.filter(assign_teacher_id=teacher.pk).count(),
+        'results': Result.objects.filter(assign_teacher_id=teacher.pk).count(),
+        'posts': BlogPost.objects.filter(author_id=teacher.pk).count(),
+    }
 
 
 def approve_enrollment(enrollment_id, batch_id):

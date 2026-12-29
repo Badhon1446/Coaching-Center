@@ -17,7 +17,8 @@ class SubjectAdmin(admin.ModelAdmin):
 
 @admin.register(Teacher)
 class TeacherAdmin(admin.ModelAdmin):
-    list_display = ['user','designation']
+    list_display = ['user', 'designation', 'is_active']
+    list_filter = ['is_active']
 @admin.register(Task)
 class TaskAdmin(admin.ModelAdmin):
     list_display = ['id','title','subject','batch','assign_teacher']

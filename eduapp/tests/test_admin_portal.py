@@ -2,7 +2,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from eduapp.models import AuthUser, Batch, BatchSubject, Course, Enrollment, Resource, Subject, Task, Teacher
+from eduapp.models import AuthUser, Batch, BatchSubject, BlogPost, Course, Enrollment, Resource, Result, Subject, Task, Teacher
 from eduapp.services.billing import (
     compute_seat_info,
     current_dhaka_month,
@@ -1106,3 +1106,209 @@ class AdminBatchCrudTests(TestCase):
         pending.refresh_from_db()
         self.assertEqual(pending.status, Enrollment.Status.PENDING)
         self.assertIsNone(pending.batch)
+
+
+class AdminTeacherLifecycleTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.student = AuthUser.objects.create_user(
+            email='student@example.com',
+            password=PASSWORD,
+            name='Student One',
+        )
+        self.batch_a = Batch.objects.create(name='Batch Alpha', start_date=timezone.now(), seat=20, is_active=True)
+        self.batch_b = Batch.objects.create(name='Batch Beta', start_date=timezone.now(), seat=20, is_active=True)
+        self.batch_inactive = Batch.objects.create(name='Batch Dormant', start_date=timezone.now(), seat=20, is_active=False)
+        self.subject = Subject.objects.create(name='Physics', is_active=True, create_by=self.superuser)
+
+        self.clean_user = AuthUser.objects.create_user(
+            email='clean.teacher@example.com',
+            password=PASSWORD,
+            name='Clean Teacher',
+        )
+        self.clean_teacher = Teacher.objects.create(user=self.clean_user, designation='Junior Lecturer')
+        self.batch_a.assign_teacher.add(self.clean_teacher)
+
+        self.history_user = AuthUser.objects.create_user(
+            email='history.teacher@example.com',
+            password=PASSWORD,
+            name='History Teacher',
+        )
+        self.history_teacher = Teacher.objects.create(user=self.history_user, designation='Senior Lecturer')
+        self.batch_a.assign_teacher.add(self.history_teacher)
+        self.batch_b.assign_teacher.add(self.history_teacher)
+        BatchSubject.objects.create(batch=self.batch_a, subject=self.subject, teacher=self.history_teacher)
+        self.task = Task.objects.create(
+            assign_teacher=self.history_teacher,
+            title='Midterm Quiz',
+            subject=self.subject,
+            batch=self.batch_a,
+            dateline=timezone.now() + timezone.timedelta(days=2),
+            description='Quiz',
+        )
+        self.result = Result.objects.create(
+            student=self.student,
+            task=self.task,
+            marks=85,
+            assign_teacher=self.history_teacher,
+        )
+        self.pub_post = BlogPost.objects.create(
+            author=self.history_teacher,
+            title='Published Post',
+            content='Body',
+            status=BlogPost.Status.PUBLISHED,
+        )
+        self.draft_post = BlogPost.objects.create(
+            author=self.history_teacher,
+            title='Draft Post',
+            content='Secret',
+            status=BlogPost.Status.DRAFT,
+        )
+
+    def test_remove_teacher_without_history_deletes_only_teacher_profile(self):
+        self.client.force_login(self.student)
+        blocked = self.client.post(reverse('manage:teacher_remove', args=[self.clean_teacher.id]))
+        self.assertRedirects(blocked, reverse('dashboard'), fetch_redirect_response=False)
+        self.assertTrue(Teacher.objects.filter(id=self.clean_teacher.id).exists())
+
+        self.client.force_login(self.superuser)
+        resp = self.client.post(reverse('manage:teacher_remove', args=[self.clean_teacher.id]), follow=True)
+        self.assertContains(resp, 'user account was kept')
+        self.assertFalse(Teacher.objects.filter(id=self.clean_teacher.id).exists())
+        self.assertTrue(AuthUser.objects.filter(id=self.clean_user.id).exists())
+
+    def test_remove_teacher_with_history_deactivates_unassigns_and_blocks_access(self):
+        self.client.force_login(self.superuser)
+        resp = self.client.post(reverse('manage:teacher_remove', args=[self.history_teacher.id]), follow=True)
+        self.assertContains(resp, 'Deactivated History Teacher')
+
+        self.history_teacher.refresh_from_db()
+        self.assertFalse(self.history_teacher.is_active)
+        self.assertEqual(self.history_teacher.batches.count(), 0)
+
+        # History records remain intact
+        self.assertTrue(Task.objects.filter(id=self.task.id).exists())
+        self.assertTrue(Result.objects.filter(id=self.result.id).exists())
+        self.assertTrue(BlogPost.objects.filter(id=self.pub_post.id).exists())
+        self.assertTrue(BatchSubject.objects.filter(teacher=self.history_teacher).exists())
+
+        # Excluded from dashboard active teacher count and batch assign list
+        dash = self.client.get(reverse('manage:dashboard'))
+        self.assertEqual(dash.context['total_teachers'], 1)  # only clean_teacher
+        batches_page = self.client.get(reverse('manage:batches'))
+        self.assertNotIn(self.history_teacher.id, [t.id for t in batches_page.context['teachers']])
+
+        # Inactive teacher cannot be assigned to a batch
+        ajax = {'HTTP_X_REQUESTED_WITH': 'XMLHttpRequest'}
+        toggle_resp = self.client.post(
+            reverse('manage:teacher_toggle_batch', args=[self.history_teacher.id, self.batch_a.id]),
+            {'action': 'assign'},
+            **ajax,
+        )
+        self.assertEqual(toggle_resp.status_code, 400)
+        self.assertFalse(self.batch_a.assign_teacher.filter(id=self.history_teacher.id).exists())
+
+        # Inactive teacher appears in Inactive tab, not Active tab
+        active_tab = self.client.get(reverse('manage:teachers') + '?tab=active')
+        self.assertNotIn(self.history_teacher.id, [c['teacher'].id for c in active_tab.context['teacher_cards']])
+        inactive_tab = self.client.get(reverse('manage:teachers') + '?tab=inactive')
+        self.assertIn(self.history_teacher.id, [c['teacher'].id for c in inactive_tab.context['teacher_cards']])
+
+        # Inactive teacher cannot access teacher pages or teacher API actions
+        self.client.force_login(self.history_user)
+        self.assertFalse(self.history_user.is_teacher)
+        self.assertRedirects(
+            self.client.get(reverse('teacher:dashboard')),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        self.assertRedirects(
+            self.client.get(reverse('teacher:blog_create')),
+            reverse('dashboard'),
+            fetch_redirect_response=False,
+        )
+        self.assertEqual(
+            self.client.post(reverse('blogpost-list'), {'title': 'Blocked', 'content': 'x'}).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.patch(reverse('blogpost-detail', args=[self.pub_post.id]), {'title': 'Tamper'}, content_type='application/json').status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get(reverse('blogpost-detail', args=[self.draft_post.id])).status_code,
+            404,
+        )
+
+    def test_restore_teacher_via_restore_button_and_add_teacher_form(self):
+        self.history_teacher.is_active = False
+        self.history_teacher.save(update_fields=['is_active'])
+        self.history_teacher.batches.clear()
+
+        # Restore via dedicated Restore button
+        self.client.force_login(self.superuser)
+        resp = self.client.post(reverse('manage:teacher_restore', args=[self.history_teacher.id]), follow=True)
+        self.assertContains(resp, 'Restored History Teacher')
+        self.history_teacher.refresh_from_db()
+        self.assertTrue(self.history_teacher.is_active)
+
+        # Deactivate again and restore by adding the removed teacher again
+        self.client.post(reverse('manage:teacher_remove', args=[self.history_teacher.id]))
+        self.history_teacher.refresh_from_db()
+        self.assertFalse(self.history_teacher.is_active)
+
+        resp = self.client.post(reverse('manage:teacher_add'), {
+            'mode': 'existing',
+            'existing_user_id': str(self.history_user.id),
+            'designation': 'Principal Lecturer',
+            'batches': [str(self.batch_b.id)],
+        }, follow=True)
+        self.assertContains(resp, 'restored')
+        self.history_teacher.refresh_from_db()
+        self.assertTrue(self.history_teacher.is_active)
+        self.assertEqual(self.history_teacher.designation, 'Principal Lecturer')
+        self.assertEqual(list(self.history_teacher.batches.values_list('id', flat=True)), [self.batch_b.id])
+
+        # Restored teacher regains teacher page access
+        self.client.force_login(self.history_user)
+        self.assertEqual(self.client.get(reverse('teacher:dashboard')).status_code, 200)
+
+    def test_new_teacher_has_only_chosen_batches_and_counts_use_active_batches_only(self):
+        self.client.force_login(self.superuser)
+
+        # New teacher without batches selected has 0 batches
+        self.client.post(reverse('manage:teacher_add'), {
+            'mode': 'new',
+            'name': 'Zero Batch Teacher',
+            'email': 'zerobatch@example.com',
+            'password': PASSWORD,
+            'designation': 'Lecturer',
+        })
+        t_zero = Teacher.objects.get(user__email='zerobatch@example.com')
+        self.assertEqual(t_zero.batches.count(), 0)
+
+        # New teacher with specific batches (inactive batch must be ignored)
+        self.client.post(reverse('manage:teacher_add'), {
+            'mode': 'new',
+            'name': 'Chosen Batch Teacher',
+            'email': 'chosen@example.com',
+            'password': PASSWORD,
+            'designation': 'Lecturer',
+            'batches': [str(self.batch_b.id), str(self.batch_inactive.id)],
+        })
+        t_chosen = Teacher.objects.get(user__email='chosen@example.com')
+        self.assertEqual(list(t_chosen.batches.values_list('id', flat=True)), [self.batch_b.id])
+
+        # Page displays active batch counts cleanly and omits inactive batches
+        page = self.client.get(reverse('manage:teachers'))
+        self.assertEqual(page.context['total_active_batches'], 2)
+        self.assertEqual(page.context['unassigned_batches_count'], 0)
+        self.assertContains(page, '0 of 2 batches assigned')
+        self.assertContains(page, '+ Assign batch (2 available)')
+        self.assertContains(page, '1 of 2 batches assigned')
+        self.assertContains(page, '+ Assign batch (1 available)')
+        self.assertNotContains(page, 'Batch Dormant')
