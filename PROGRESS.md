@@ -32,9 +32,12 @@ Branch: `feature/admin-portal`
   - Added `get_teacher_history_counts` (`eduapp/services/billing.py`), `teacher_remove`, `teacher_restore`, Active/Inactive tabs, and batch multi-select on `teacher_add` (`eduapp/views/admin_portal.py`, `eduapp/urls/admin_portal.py`).
   - Redesigned `templates/admin_portal/teachers.html` cards to show only assigned active batch chips with remove `(x)`, `+ Assign batch (N available)` popover with teacher & seat counts, top active/unassigned batch summary, instant JS count updates across assign/remove/Undo, and the Remove confirm modal.
   - Added `AdminTeacherLifecycleTests` in `eduapp/tests/test_admin_portal.py`.
+- **Step 8C: Footer on all admin pages**
+  - Added the admin footer in `templates/layouts/admin.html` inside the content column, anchored to the bottom on short pages, with `© {year} SUN-DIAL Coaching Center · Admin Panel` and a `Public Home` link.
+  - Added `AdminFooterTests` in `eduapp/tests/test_admin_portal.py`.
 
 ## Next Step
-- **Step 8C: Footer on all admin pages**
+- **Step 9: Invoices** (models, billing service, "Generate this month's invoices", invoice list on the Payments page).
 
 ## Important Decisions
 - `BlogPostViewSet` and `BlogCommentViewSet` filter drafts out in `get_queryset()` so non-owners receive `404` on hidden drafts rather than leaking existence.

@@ -1312,3 +1312,38 @@ class AdminTeacherLifecycleTests(TestCase):
         self.assertContains(page, '1 of 2 batches assigned')
         self.assertContains(page, '+ Assign batch (1 available)')
         self.assertNotContains(page, 'Batch Dormant')
+
+
+class AdminFooterTests(TestCase):
+    def setUp(self):
+        self.superuser = AuthUser.objects.create_superuser(
+            email='admin@example.com',
+            password=PASSWORD,
+            name='Portal Admin',
+        )
+        self.batch = Batch.objects.create(
+            name='Footer Batch',
+            start_date=timezone.now(),
+            seat=10,
+            is_active=True,
+        )
+
+    def test_admin_footer_renders_on_all_manage_pages(self):
+        self.client.force_login(self.superuser)
+        year = timezone.now().year
+        urls = [
+            reverse('manage:dashboard'),
+            reverse('manage:batches'),
+            reverse('manage:batch_detail', args=[self.batch.id]),
+            reverse('manage:enrollments'),
+            reverse('manage:students'),
+            reverse('manage:teachers'),
+            reverse('manage:courses'),
+        ]
+        for url in urls:
+            with self.subTest(url=url):
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 200)
+                self.assertContains(resp, f'{year} SUN-DIAL Coaching Center')
+                self.assertContains(resp, 'Admin Panel')
+                self.assertContains(resp, 'Public Home')
